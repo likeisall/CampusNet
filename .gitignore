@@ -1,0 +1,36 @@
+# 构建与临时产物
+bin/
+obj/
+dist/
+publish/
+AppPackages/
+TestResults/
+.vs/
+.vscode/
+.idea/
+.dotnet-home/
+*.user
+*.suo
+*.tmp
+*.bak
+*.bak-*
+*.trx
+coverage.*
+*.pdb
+*.dmp
+*.zip
+*.msix
+*.appx
+Thumbs.db
+.DS_Store
+vstest*.log
+
+# 运行时个人数据与凭据（严禁入仓）
+accounts.txt
+accounts*.txt
+config.json
+config.*.json
+*.dpapi
+campusnet.log
+campusnet.log.*
+*.log

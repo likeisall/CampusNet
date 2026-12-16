@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="CampusNet.App.Pages.LogPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    FontFamily="{StaticResource AppFontFamily}">
+
+    <Grid Padding="36,20,36,28" RowSpacing="16" MaxWidth="920" HorizontalAlignment="Stretch">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="4">
+                <TextBlock Text="运行日志" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock x:Name="LogPathText" Style="{StaticResource PageSubtitleStyle}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="CopyLogButton" Click="CopyLog_Click" CornerRadius="6" Padding="13,8">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon x:Name="CopyLogIcon" Glyph="&#xE8C8;" FontSize="12" />
+                        <TextBlock x:Name="CopyLogText" Text="复制日志" Style="{StaticResource ActionButtonTextStyle}" />
+                    </StackPanel>
+                </Button>
+                <Button Click="OpenLogFile_Click" CornerRadius="6" Padding="13,8">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE8A5;" FontSize="12" />
+                        <TextBlock Text="打开文件" Style="{StaticResource ActionButtonTextStyle}" />
+                    </StackPanel>
+                </Button>
+                <Button Click="OpenFolder_Click" CornerRadius="6" Padding="13,8">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE8B7;" FontSize="12" />
+                        <TextBlock Text="配置目录" Style="{StaticResource ActionButtonTextStyle}" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <Border
+            Grid.Row="1"
+            Background="{ThemeResource LogSurfaceBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 终端微状态顶条 -->
+                <Border
+                    Grid.Row="0"
+                    Background="{ThemeResource LogHeaderBrush}"
+                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                    BorderThickness="0,0,0,1"
+                    CornerRadius="9,9,0,0"
+                    Padding="16,9">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7" Fill="{ThemeResource StatusOnlineBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="实时流式记录" FontSize="12" FontWeight="Medium" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Border Background="{ThemeResource SubtlePillBrush}" CornerRadius="4" Padding="7,1">
+                                <TextBlock
+                                    x:Name="LogCountText"
+                                    Text="0 行"
+                                    FontSize="11"
+                                    FontWeight="Medium"
+                                    Typography.NumeralAlignment="Tabular"
+                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBox
+                                x:Name="FilterBox"
+                                Width="170"
+                                FontSize="12"
+                                PlaceholderText="检索关键字..."
+                                TextChanged="FilterBox_TextChanged" />
+                            <ComboBox
+                                x:Name="LevelFilterBox"
+                                SelectedIndex="0"
+                                FontSize="12"
+                                MinWidth="104"
+                                SelectionChanged="LevelFilterBox_SelectionChanged">
+                                <ComboBoxItem Content="全部级别" Tag="all" />
+                                <ComboBoxItem Content="仅成功" Tag="ok" />
+                                <ComboBoxItem Content="警告与错误" Tag="warn_err" />
+                            </ComboBox>
+                            <Button
+                                Click="ClearView_Click"
+                                CornerRadius="5"
+                                Padding="9,4"
+                                ToolTipService.ToolTip="仅清空当前界面视图，不删除硬盘日志文件">
+                                <TextBlock Text="清屏" FontSize="11.5" />
+                            </Button>
+                        </StackPanel>
+
+                        <TextBlock
+                            Grid.Column="2"
+                            Text="UTF-8"
+                            FontSize="11"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <ScrollViewer
+                    Grid.Row="1"
+                    x:Name="LogScroller"
+                    Padding="18,14"
+                    VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled">
+                    <TextBlock
+                        x:Name="LogTextBlock"
+                        FontFamily="{StaticResource MonoFontFamily}"
+                        FontSize="12.5"
+                        LineHeight="21"
+                        IsTextSelectionEnabled="True"
+                        TextWrapping="Wrap" />
+                </ScrollViewer>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>
