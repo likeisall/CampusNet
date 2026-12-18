@@ -209,6 +209,7 @@
     autostart: false,
     service: { supported: false, installed: false, running: false, state_text: '未安装' },
     selfService: null,
+    ssLoading: false,
     legacyDirs: [],
     traffic: null,
     logs: [],
@@ -625,25 +626,28 @@
     const emptyRow = $('ssEmptyRow');
     const capBox = $('ssCaptchaBox');
     const infoWrap = $('ssInfoWrap');
+    const devSec = $('ssDevicesSection');
 
     if (!configured) {
       emptyRow.hidden = false;
       $('ssEmptyTitle').textContent = '未配置自助服务地址';
-      $('ssEmptySub').textContent = '在设置中填写或使用「自动探测门户」即可查看余额、套餐与在线设备';
+      $('ssEmptySub').textContent = '在「设置 / 网络与门户」中填写或使用「自动探测门户」即可查看余额、套餐与在线设备';
       $('ssGoSettingsBtn').hidden = false;
       capBox.hidden = true;
       infoWrap.hidden = true;
+      if (devSec) devSec.hidden = true;
       return;
     }
 
     const ss = state.selfService;
     if (!ss) {
       emptyRow.hidden = false;
-      $('ssEmptyTitle').textContent = '按需查询账户信息';
-      $('ssEmptySub').textContent = '点击右上角「刷新余额与设备」，后台不做静默轮询';
+      $('ssEmptyTitle').textContent = state.ssLoading ? '正在查询账户信息…' : '按需查询账户信息';
+      $('ssEmptySub').textContent = state.ssLoading ? '正在向校园网自助服务拉取余额、套餐与在线设备' : '点击右上角「刷新余额与设备」，后台不做静默轮询';
       $('ssGoSettingsBtn').hidden = true;
       capBox.hidden = true;
       infoWrap.hidden = true;
+      if (devSec) devSec.hidden = true;
       return;
     }
 
@@ -651,6 +655,7 @@
       emptyRow.hidden = true;
       capBox.hidden = false;
       infoWrap.hidden = true;
+      if (devSec) devSec.hidden = true;
       const img = $('ssCaptchaImg');
       const fb = $('ssCaptchaFallback');
       if (ss.captcha_data_url) {
@@ -675,12 +680,14 @@
       $('ssGoSettingsBtn').hidden = true;
       capBox.hidden = true;
       infoWrap.hidden = true;
+      if (devSec) devSec.hidden = true;
       return;
     }
 
     emptyRow.hidden = true;
     capBox.hidden = true;
     infoWrap.hidden = false;
+    if (devSec) devSec.hidden = false;
     const info = ss.info;
     $('ssBalanceVal').textContent = `¥${Number(info.left_money || 0).toFixed(2)}`;
     const pkgParts = [info.package_name, info.status_text, info.stop_reason].filter(Boolean);
@@ -698,17 +705,21 @@
     $('ssDevicesCount').textContent = info.max_devices > 0 ? `${devs.length} / ${info.max_devices}` : String(devs.length);
     $('ssDevicesSub').textContent = info.fetched_at_unix ? `更新于 ${fmtTime(info.fetched_at_unix)}` : '';
     const dl = $('ssDevicesList');
-    dl.innerHTML = devs.map((d) => {
-      const title = d.host_name || d.terminal_type || d.ip || '未知设备';
-      const sub = [d.ip, d.mac, d.login_time].filter(Boolean).join(' · ');
-      return `<div class="row">
-        <div class="who">
-          <div class="name">${esc(title)}</div>
-          <div class="sub mono">${esc(sub)}</div>
-        </div>
-        <button type="button" class="btn ghost xs" data-kick="${esc(d.session_id)}">下线</button>
-      </div>`;
-    }).join('');
+    if (!devs.length) {
+      dl.innerHTML = `<div class="row"><div class="who"><div class="name muted-name">暂无在线设备记录</div></div></div>`;
+    } else {
+      dl.innerHTML = devs.map((d) => {
+        const title = d.host_name || d.terminal_type || d.ip || '未知设备';
+        const sub = [d.ip, d.mac, d.login_time].filter(Boolean).join(' · ');
+        return `<div class="row">
+          <div class="who">
+            <div class="name">${esc(title)}</div>
+            <div class="sub mono">${esc(sub)}</div>
+          </div>
+          <button type="button" class="btn ghost sm" data-kick="${esc(d.session_id)}">下线</button>
+        </div>`;
+      }).join('');
+    }
     dl.querySelectorAll('[data-kick]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
@@ -726,10 +737,13 @@
   }
 
   async function refreshSelfService(captcha) {
+    if (state.ssLoading) return;
+    state.ssLoading = true;
     const btn = $('ssRefreshBtn');
     const pIcon = $('pBalRow')?.querySelector('.spin-target');
-    if (btn) btn.disabled = true;
+    if (btn) { btn.disabled = true; btn.textContent = '查询中…'; }
     if (pIcon) pIcon.classList.add('spin');
+    if (!IS_PANEL && !state.selfService) renderSelfService();
     try {
       const res = await api('/api/selfservice', {
         method: 'POST',
@@ -741,8 +755,10 @@
     } catch (e) {
       toast(e.message);
     } finally {
-      if (btn) btn.disabled = false;
+      state.ssLoading = false;
+      if (btn) { btn.disabled = false; btn.textContent = '刷新余额与设备'; }
       if (pIcon) pIcon.classList.remove('spin');
+      if (!IS_PANEL && !state.selfService) renderSelfService();
     }
   }
 
@@ -1211,7 +1227,7 @@
   }
 
   // ==================== NAVIGATION & BREADCRUMB ====================
-  const TAB_TITLES = { status: '状态', accounts: '账号', logs: '日志', settings: '设置' };
+  const TAB_TITLES = { status: '状态', accounts: '账号', selfservice: '自助服务', logs: '日志', settings: '设置' };
   const SUB_TITLES = { general: '常规', network: '网络与门户', system: '迁移与诊断' };
 
   function updateCrumb() {
@@ -1259,12 +1275,18 @@
       setBtn.classList.toggle('on', on);
       setBtn.setAttribute('aria-selected', String(on));
     }
-    ['status', 'accounts', 'settings', 'logs'].forEach((t) => {
+    ['status', 'accounts', 'selfservice', 'settings', 'logs'].forEach((t) => {
       $(`tab-${t}`).hidden = t !== tab;
     });
     const subNav = $('settingsSubNav');
     if (subNav) subNav.hidden = tab !== 'settings';
     if (tab === 'logs') renderLogsTab();
+    if (tab === 'selfservice') {
+      renderSelfService();
+      if (state.config?.self_service_url && !state.selfService && !state.ssLoading) {
+        refreshSelfService();
+      }
+    }
     if (tab === 'settings') {
       switchSettingsSub(sub || state.settingsSub || 'general');
     } else {
@@ -1380,8 +1402,12 @@
       const btn = $('wRefreshBtn');
       btn.classList.add('spin');
       try {
-        state.status = await api('/api/status?sync=1');
-        renderStatusTab();
+        if (state.activeTab === 'selfservice' && state.config?.self_service_url) {
+          await refreshSelfService();
+        } else {
+          state.status = await api('/api/status?sync=1');
+          renderStatusTab();
+        }
       } catch (e) { toast(e.message); }
       finally { setTimeout(() => btn.classList.remove('spin'), 400); }
     });
@@ -1886,7 +1912,7 @@
     syncTrafficTimer();
     if (!IS_PANEL) {
       const initialTab = qs.get('tab');
-      if (initialTab && ['status', 'accounts', 'settings', 'logs'].includes(initialTab)) {
+      if (initialTab && ['status', 'accounts', 'selfservice', 'settings', 'logs'].includes(initialTab)) {
         switchTab(initialTab);
       }
       if (qs.get('spark') === '1') $('sTrafficRow').click();

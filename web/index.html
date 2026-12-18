@@ -118,6 +118,10 @@
         <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="5.4" r="2.65" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M3.2 13.4c.75-2.1 2.5-3.3 4.8-3.3s4.05 1.2 4.8 3.3" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
         <span>账号</span>
       </button>
+      <button type="button" role="tab" class="nav-item" data-tab="selfservice" aria-selected="false">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="2.1" y="3.6" width="11.8" height="8.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M2.1 6.7h11.8" stroke="currentColor" stroke-width="1.3"/><circle cx="11.1" cy="9.6" r="0.9" fill="currentColor"/></svg>
+        <span>自助服务</span>
+      </button>
 
       <div class="nav-group-label">观测</div>
       <button type="button" role="tab" class="nav-item" data-tab="logs" aria-selected="false">
@@ -258,16 +262,39 @@
             <span class="tag" id="sProtoTag" hidden></span>
           </button>
         </div>
+      </div>
+    </main>
 
-        <div class="sec-head">
-          <span class="sec-label">自助服务</span>
-          <button type="button" class="text" id="ssRefreshBtn" hidden>刷新余额与设备</button>
+    <!-- TAB 2: ACCOUNTS -->
+    <main class="view" id="tab-accounts" role="tabpanel" hidden>
+      <div class="page-col">
+        <div class="sec-head first">
+          <span class="sec-label">第 1 项为主账号，悬停左侧可拖拽调整顺序</span>
+          <button type="button" class="btn primary sm" id="accAddBtn">＋ 新增账号</button>
+        </div>
+        <div class="banner warn" id="accWarnBanner" hidden></div>
+        <div class="list" id="accList"></div>
+        <div class="fold" id="accNewFold">
+          <div class="fold-inner">
+            <div class="list editor-card" id="accNewCard"></div>
+          </div>
+        </div>
+        <p class="foot-note">密码使用 Windows DPAPI 本地加密存储（向下兼容旧版密文），接口永不返回明文；编辑账号时密码留空即保留原密文。</p>
+      </div>
+    </main>
+
+    <!-- TAB 3: SELF-SERVICE -->
+    <main class="view" id="tab-selfservice" role="tabpanel" hidden>
+      <div class="page-col">
+        <div class="sec-head first">
+          <span class="sec-label">余额、套餐流量与在线设备（按需查询，后台不轮询）</span>
+          <button type="button" class="btn ghost sm" id="ssRefreshBtn" hidden>刷新余额与设备</button>
         </div>
         <div class="list" id="ssCard">
           <div class="row" id="ssEmptyRow">
             <div class="who">
               <div class="name muted-name" id="ssEmptyTitle">未配置自助服务地址</div>
-              <div class="sub" id="ssEmptySub">配置后可查看账户余额、套餐流量与在线设备</div>
+              <div class="sub" id="ssEmptySub">在「设置 / 网络与门户」中填写或使用「自动探测门户」即可启用</div>
             </div>
             <button type="button" class="text" id="ssGoSettingsBtn">去配置…</button>
           </div>
@@ -299,34 +326,16 @@
               </div>
               <span class="val mono" id="ssFlowVal">—</span>
             </div>
-            <div class="row" id="ssDevicesHead">
-              <div class="who">
-                <div class="name">在线设备</div>
-                <div class="sub" id="ssDevicesSub"></div>
-              </div>
-              <span class="val mono" id="ssDevicesCount">0</span>
-            </div>
-            <div id="ssDevicesList"></div>
           </div>
         </div>
-      </div>
-    </main>
 
-    <!-- TAB 2: ACCOUNTS -->
-    <main class="view" id="tab-accounts" role="tabpanel" hidden>
-      <div class="page-col">
-        <div class="sec-head first">
-          <span class="sec-label">第 1 项为主账号，悬停左侧可拖拽调整顺序</span>
-          <button type="button" class="btn primary sm" id="accAddBtn">＋ 新增账号</button>
-        </div>
-        <div class="banner warn" id="accWarnBanner" hidden></div>
-        <div class="list" id="accList"></div>
-        <div class="fold" id="accNewFold">
-          <div class="fold-inner">
-            <div class="list editor-card" id="accNewCard"></div>
+        <div id="ssDevicesSection" hidden>
+          <div class="sec-head">
+            <span class="sec-label">在线设备 · <span class="mono" id="ssDevicesCount">0</span></span>
+            <span class="sec-meta mono" id="ssDevicesSub"></span>
           </div>
+          <div class="list" id="ssDevicesList"></div>
         </div>
-        <p class="foot-note">密码使用 Windows DPAPI 本地加密存储（向下兼容旧版密文），接口永不返回明文；编辑账号时密码留空即保留原密文。</p>
       </div>
     </main>
 

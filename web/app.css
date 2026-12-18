@@ -276,8 +276,7 @@ input, select { user-select: text; }
 .list > .inline-panel::before,
 .list > .preset-results::before,
 .list > .captcha-box::before,
-#ssInfoWrap > .row + .row::before,
-#ssDevicesList > .row::before {
+#ssInfoWrap > .row + .row::before {
   content: "";
   position: absolute;
   top: 0;
@@ -292,8 +291,7 @@ input, select { user-select: text; }
 .list > .attempts-box,
 .list > .inline-panel,
 .list > .preset-results,
-.list > .captcha-box,
-#ssDevicesList > .row { position: relative; }
+.list > .captcha-box { position: relative; }
 
 .row-btn {
   width: 100%;
