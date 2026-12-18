@@ -172,16 +172,30 @@ fn config_compat_patch_and_normalization() {
     assert_eq!(cfg.js_version, "4.2.1");
     assert_eq!(cfg.self_service_url, "http://10.1.2.3:8080/Self/login");
     assert!(cfg.extra.contains_key("ui_surface"));
+    // Legacy invalid ui_accent normalizes to default monochrome; default scale is 100.
+    assert_eq!(cfg.ui_accent, "mono");
+    assert_eq!(cfg.ui_font_scale, 100);
 
-    // Partial patch must NOT reset probe_urls or js_version.
+    // Partial patch must NOT reset probe_urls or js_version, and normalizes UI preferences.
     let patch = ConfigPatch {
         interval_seconds: Some(120),
+        ui_accent: Some("teal".into()),
+        ui_font_scale: Some(110),
         ..Default::default()
     };
     patch.apply(&mut cfg);
     assert_eq!(cfg.interval_seconds, 120);
     assert_eq!(cfg.js_version, "4.2.1");
     assert_eq!(cfg.probe_urls, vec!["http://example.org/204"]);
+    assert_eq!(cfg.ui_accent, "teal");
+    assert_eq!(cfg.ui_font_scale, 110);
+
+    ConfigPatch {
+        ui_font_scale: Some(135),
+        ..Default::default()
+    }
+    .apply(&mut cfg);
+    assert_eq!(cfg.ui_font_scale, 120);
 
     // Default port omitted.
     cfg.portal_scheme = "http".into();

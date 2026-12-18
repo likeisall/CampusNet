@@ -61,6 +61,10 @@ pub struct Config {
 
     #[serde(skip_serializing_if = "String::is_empty")]
     pub ui_theme: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ui_accent: String,
+    #[serde(default = "default_ui_font_scale")]
+    pub ui_font_scale: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_x: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,6 +108,8 @@ impl Default for Config {
             notify_enabled: true,
             self_service_url: String::new(),
             ui_theme: "light".to_string(),
+            ui_accent: "mono".to_string(),
+            ui_font_scale: 100,
             window_x: None,
             window_y: None,
             window_width: None,
@@ -182,6 +188,8 @@ pub struct ConfigPatch {
     pub notify_enabled: Option<bool>,
     pub self_service_url: Option<String>,
     pub ui_theme: Option<String>,
+    pub ui_accent: Option<String>,
+    pub ui_font_scale: Option<u16>,
     pub window_x: Option<i32>,
     pub window_y: Option<i32>,
     pub window_width: Option<i32>,
@@ -223,6 +231,8 @@ impl ConfigPatch {
         set_if!(notify_enabled);
         set_if!(self_service_url);
         set_if!(ui_theme);
+        set_if!(ui_accent);
+        set_if!(ui_font_scale);
         if let Some(v) = self.window_x {
             cfg.window_x = Some(v);
         }
@@ -343,6 +353,19 @@ impl Config {
         self.wlan_ac_name = self.wlan_ac_name.trim().to_string();
         self.self_service_url = normalize_self_service_url(&self.self_service_url);
         self.ui_theme = normalize_choice(&self.ui_theme, &["light", "dark", "system"], "light");
+        self.ui_accent = normalize_choice(
+            &self.ui_accent,
+            &["mono", "teal", "blue", "green", "amber", "indigo"],
+            "mono",
+        );
+        self.ui_font_scale = match self.ui_font_scale {
+            95 | 100 | 110 | 120 => self.ui_font_scale,
+            0 => 100,
+            v if v < 98 => 95,
+            v if v < 105 => 100,
+            v if v < 115 => 110,
+            _ => 120,
+        };
         self.preset_id = self.preset_id.trim().to_string();
 
         if let Some(x) = self.window_x {
@@ -545,6 +568,10 @@ pub fn normalize_self_service_url(raw: &str) -> String {
     format!("{scheme}://{host_part}{}", u.path())
         .trim_end_matches('/')
         .to_string()
+}
+
+fn default_ui_font_scale() -> u16 {
+    100
 }
 
 fn normalize_choice(val: &str, allowed: &[&str], fallback: &str) -> String {

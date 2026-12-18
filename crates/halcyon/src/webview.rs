@@ -11,12 +11,12 @@ use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
-use tao::window::{Icon, Window, WindowBuilder};
+use tao::window::{Icon, ResizeDirection, Window, WindowBuilder};
 use windows_sys::core::{GUID, HRESULT};
 use windows_sys::Win32::Foundation::{COLORREF, HWND, POINT, RPC_E_CHANGED_MODE, S_FALSE, S_OK};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
 };
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows_sys::Win32::System::Com::{
@@ -43,8 +43,8 @@ use crate::runtime;
 const PANEL_LOGICAL_W: f64 = 328.0;
 const PANEL_MIN_H: f64 = 180.0;
 const PANEL_MAX_H: f64 = 560.0;
-const MAIN_LOGICAL_W: f64 = 680.0;
-const MAIN_LOGICAL_H: f64 = 620.0;
+const MAIN_LOGICAL_W: f64 = 800.0;
+const MAIN_LOGICAL_H: f64 = 580.0;
 
 #[derive(Debug, Clone)]
 enum WinCmd {
@@ -52,6 +52,11 @@ enum WinCmd {
     ResizePanel(f64),
     SetTheme(String),
     PickFolder { auto_import: bool, initial: String },
+    WinDrag,
+    WinResize(ResizeDirection),
+    WinMinimize,
+    WinMaximize,
+    WinTogglePin,
     EvalJs(String),
     Close,
     OpenMain,
@@ -80,7 +85,8 @@ pub fn run_window(
         .with_title(if is_panel { "Halcyon Panel" } else { "Halcyon" })
         .with_visible(false) // show only after first frame renders (zero white/black flash)
         .with_resizable(!is_panel)
-        .with_decorations(!is_panel)
+        .with_decorations(false)
+        .with_undecorated_shadow(true)
         .with_always_on_top(is_panel);
 
     if is_panel {
@@ -90,7 +96,7 @@ pub fn run_window(
     } else {
         wb = wb
             .with_inner_size(LogicalSize::new(MAIN_LOGICAL_W, MAIN_LOGICAL_H))
-            .with_min_inner_size(LogicalSize::new(520.0, 440.0));
+            .with_min_inner_size(LogicalSize::new(660.0, 460.0));
         if let Some((rgba, w, h)) = icons::ico_to_rgba(APP_ICO, 32) {
             if let Ok(ic) = Icon::from_rgba(rgba, w, h) {
                 wb = wb.with_window_icon(Some(ic));
@@ -104,7 +110,7 @@ pub fn run_window(
     };
 
     let hwnd = window.hwnd() as HWND;
-    apply_dwm_style(hwnd, is_panel, dark);
+    apply_dwm_style(hwnd, dark, false);
     if is_panel {
         apply_toolwindow(hwnd);
         position_panel(&window, hwnd, ax, ay, 290.0);
@@ -150,6 +156,18 @@ pub fn run_window(
                 }
             } else if let Some(rest) = body.strip_prefix("theme:") {
                 let _ = proxy_ipc.send_event(WinCmd::SetTheme(rest.trim().to_string()));
+            } else if body == "win-drag" {
+                let _ = proxy_ipc.send_event(WinCmd::WinDrag);
+            } else if let Some(dir_str) = body.strip_prefix("win-resize:") {
+                if let Some(dir) = parse_resize_dir(dir_str.trim()) {
+                    let _ = proxy_ipc.send_event(WinCmd::WinResize(dir));
+                }
+            } else if body == "win-minimize" {
+                let _ = proxy_ipc.send_event(WinCmd::WinMinimize);
+            } else if body == "win-maximize" {
+                let _ = proxy_ipc.send_event(WinCmd::WinMaximize);
+            } else if body == "win-pin" {
+                let _ = proxy_ipc.send_event(WinCmd::WinTogglePin);
             } else if let Some(rest) = body.strip_prefix("pick-folder:") {
                 let (mode, initial) = rest.split_once(':').unwrap_or((rest, ""));
                 let _ = proxy_ipc.send_event(WinCmd::PickFolder {
@@ -246,6 +264,9 @@ pub fn run_window(
     let started = Instant::now();
     let mut shown = false;
     let mut shown_at: Option<Instant> = None;
+    let mut current_dark = dark;
+    let mut pinned = false;
+    let mut last_maximized = false;
 
     let proxy_fallback = proxy.clone();
     std::thread::spawn(move || {
@@ -275,8 +296,49 @@ pub fn run_window(
                 position_panel(&window, hwnd, ax, ay, h);
             }
             Event::UserEvent(WinCmd::SetTheme(t)) => {
-                let d = resolve_dark(&t);
-                apply_dwm_style(hwnd, is_panel, d);
+                current_dark = resolve_dark(&t);
+                apply_dwm_style(hwnd, current_dark, !is_panel && window.is_maximized());
+            }
+            Event::UserEvent(WinCmd::WinDrag) if !is_panel => {
+                let _ = window.drag_window();
+            }
+            Event::UserEvent(WinCmd::WinResize(dir)) if !is_panel => {
+                if !window.is_maximized() {
+                    let _ = window.drag_resize_window(dir);
+                }
+            }
+            Event::UserEvent(WinCmd::WinMinimize) if !is_panel => {
+                window.set_minimized(true);
+            }
+            Event::UserEvent(WinCmd::WinMaximize) if !is_panel => {
+                let next = !window.is_maximized();
+                window.set_maximized(next);
+                last_maximized = next;
+                apply_dwm_style(hwnd, current_dark, next);
+                let _ = webview.evaluate_script(&format!(
+                    "window.__cnWinState && window.__cnWinState({{\"maximized\":{next},\"pinned\":{pinned}}});"
+                ));
+            }
+            Event::UserEvent(WinCmd::WinTogglePin) if !is_panel => {
+                pinned = !pinned;
+                window.set_always_on_top(pinned);
+                let _ = webview.evaluate_script(&format!(
+                    "window.__cnWinState && window.__cnWinState({{\"maximized\":{},\"pinned\":{pinned}}});",
+                    window.is_maximized()
+                ));
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } if !is_panel => {
+                let now_max = window.is_maximized();
+                if now_max != last_maximized {
+                    last_maximized = now_max;
+                    apply_dwm_style(hwnd, current_dark, now_max);
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__cnWinState && window.__cnWinState({{\"maximized\":{now_max},\"pinned\":{pinned}}});"
+                    ));
+                }
             }
             Event::UserEvent(WinCmd::PickFolder { auto_import, initial }) if !is_panel => {
                 let init_dir = resolve_initial_folder(&initial, &data_dir_owned);
@@ -325,13 +387,27 @@ fn resolve_dark(theme: &str) -> bool {
     }
 }
 
+fn parse_resize_dir(s: &str) -> Option<ResizeDirection> {
+    match s {
+        "n" | "north" => Some(ResizeDirection::North),
+        "s" | "south" => Some(ResizeDirection::South),
+        "e" | "east" => Some(ResizeDirection::East),
+        "w" | "west" => Some(ResizeDirection::West),
+        "ne" | "northeast" => Some(ResizeDirection::NorthEast),
+        "nw" | "northwest" => Some(ResizeDirection::NorthWest),
+        "se" | "southeast" => Some(ResizeDirection::SouthEast),
+        "sw" | "southwest" => Some(ResizeDirection::SouthWest),
+        _ => None,
+    }
+}
+
 fn bg_rgba(is_panel: bool, dark: bool) -> (u8, u8, u8, u8) {
     if dark {
         (0x1A, 0x1A, 0x1E, 255)
     } else if is_panel {
-        (0xF2, 0xF2, 0xF5, 255)
+        (0xF3, 0xF4, 0xF6, 255)
     } else {
-        (0xF4, 0xF4, 0xF6, 255)
+        (0xF5, 0xF5, 0xF7, 255)
     }
 }
 
@@ -339,7 +415,7 @@ fn colorref(r: u8, g: u8, b: u8) -> COLORREF {
     (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
 }
 
-fn apply_dwm_style(hwnd: HWND, is_panel: bool, dark: bool) {
+fn apply_dwm_style(hwnd: HWND, dark: bool, maximized: bool) {
     unsafe {
         let dark_flag: u32 = if dark { 1 } else { 0 };
         let _ = DwmSetWindowAttribute(
@@ -351,29 +427,31 @@ fn apply_dwm_style(hwnd: HWND, is_panel: bool, dark: bool) {
         let cap: COLORREF = if dark {
             colorref(0x1A, 0x1A, 0x1E)
         } else {
-            colorref(0xF4, 0xF4, 0xF6)
+            colorref(0xF5, 0xF5, 0xF7)
         };
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR as u32, &cap as *const _ as _, 4);
-        if is_panel {
-            let corner: u32 = DWMWCP_ROUND as u32;
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                &corner as *const _ as _,
-                4,
-            );
-            let border: COLORREF = if dark {
-                colorref(0x33, 0x33, 0x39)
-            } else {
-                colorref(0xDC, 0xDC, 0xE2)
-            };
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_BORDER_COLOR as u32,
-                &border as *const _ as _,
-                4,
-            );
-        }
+        let corner: u32 = if maximized {
+            DWMWCP_DONOTROUND as u32
+        } else {
+            DWMWCP_ROUND as u32
+        };
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            &corner as *const _ as _,
+            4,
+        );
+        let border: COLORREF = if dark {
+            colorref(0x33, 0x33, 0x39)
+        } else {
+            colorref(0xDC, 0xDC, 0xE2)
+        };
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR as u32,
+            &border as *const _ as _,
+            4,
+        );
     }
 }
 

@@ -597,6 +597,7 @@ struct AppState {
     last_discovery: Mutex<Option<DiscoveryResult>>,
     last_diag: Mutex<Option<DiagResult>>,
     last_update: Mutex<Option<UpdateCheckResult>>,
+    cfg_lock: Mutex<()>,
 }
 
 impl AppState {
@@ -644,6 +645,7 @@ impl AppState {
     }
 
     fn reload_from_disk(&self) {
+        let _cfg_guard = self.cfg_lock.lock().unwrap();
         let (cfg, err) = Config::load_read_only(&self.cfg_path);
         if let Some(e) = err {
             self.log.warn(format!("重载配置异常：{e}"));
@@ -834,6 +836,7 @@ impl RequestHandler for ApiHandler {
                     Ok(v) => v,
                     Err(e) => return HttpResponse::err_json(400, &e),
                 };
+                let _cfg_guard = s.cfg_lock.lock().unwrap();
                 let mut cfg = s.engine.config();
                 if raw_val.get("reset_defaults").and_then(|v| v.as_bool()) == Some(true) {
                     cfg = Config::default();
@@ -908,7 +911,8 @@ impl RequestHandler for ApiHandler {
                 let res = discovery::discover(&opts, s.net_info.as_ref());
                 *s.last_discovery.lock().unwrap() = Some(res.clone());
                 if b.apply && (res.portal_found || res.self_service_found) {
-                    let mut next = cfg;
+                    let _cfg_guard = s.cfg_lock.lock().unwrap();
+                    let mut next = s.engine.config();
                     res.apply_to_config(&mut next);
                     if let Err(e) = next.save(&s.cfg_path) {
                         s.log.warn(format!("应用探测结果保存失败：{e}"));
@@ -1381,6 +1385,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         last_discovery: Mutex::new(None),
         last_diag: Mutex::new(None),
         last_update: Mutex::new(None),
+        cfg_lock: Mutex::new(()),
     });
 
     let handler = Arc::new(ApiHandler { state: state.clone() });

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-accent="mono" data-scale="100">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,6 +14,14 @@
   var t = q.get('theme') || localStorage.getItem('cn_theme') || 'light';
   if (t === 'light' || t === 'dark' || t === 'system') {
     document.documentElement.dataset.theme = t;
+  }
+  var a = localStorage.getItem('cn_accent') || 'mono';
+  if (['mono','teal','blue','green','amber','indigo'].indexOf(a) >= 0) {
+    document.documentElement.dataset.accent = a;
+  }
+  var s = localStorage.getItem('cn_scale') || '100';
+  if (['95','100','110','120'].indexOf(s) >= 0) {
+    document.documentElement.dataset.scale = s;
   }
 })();
 </script>
@@ -72,418 +80,535 @@
   </div>
 </div>
 
-<!-- ==================== FULL MAIN WINDOW (?mode=window) ==================== -->
+<!-- ==================== FULL MAIN WINDOW (?mode=window, Magpie-grade) ==================== -->
 <div class="win-shell" id="winShell" hidden>
-  <header class="top">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="18" height="18">
-          <path fill="currentColor" fill-rule="evenodd" d="M22.2 6.4 Q18.6 6.5 15.8 6.9 C14.4 5.5 12.4 5.6 11.0 7.1 C9.6 8.3 7.3 7.7 3.9 5.8 C4.7 9.0 6.4 11.6 9.0 13.1 Q6.8 15.0 5.2 16.7 Q6.9 16.9 8.8 16.1 C12.9 16.9 16.3 13.9 16.5 9.6 Q18.0 8.1 22.2 6.4 Z M14.6 6.8 a0.85 0.85 0 1 0 0 1.7 a0.85 0.85 0 1 0 0 -1.7 Z"/>
-        </svg>
-      </span>
-      <span class="brand-name">Halcyon</span>
-      <span class="tag" id="wModeBadge" hidden>服务</span>
+  <!-- Frameless resize hit strips (active in native WebView2 window) -->
+  <div class="rz rz-n" data-resize="n"></div>
+  <div class="rz rz-s" data-resize="s"></div>
+  <div class="rz rz-e" data-resize="e"></div>
+  <div class="rz rz-w" data-resize="w"></div>
+  <div class="rz rz-nw" data-resize="nw"></div>
+  <div class="rz rz-ne" data-resize="ne"></div>
+  <div class="rz rz-sw" data-resize="sw"></div>
+  <div class="rz rz-se" data-resize="se"></div>
+
+  <!-- LEFT SIDEBAR -->
+  <aside class="sidebar" id="sidebar" aria-label="主导航">
+    <div class="side-head win-drag">
+      <button type="button" class="icon-btn" id="sideCollapseBtn" title="收起侧边栏" aria-label="收起侧边栏">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M6 2.5v11" stroke="currentColor" stroke-width="1.35"/></svg>
+      </button>
+      <div class="brand">
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18">
+            <path fill="currentColor" fill-rule="evenodd" d="M22.2 6.4 Q18.6 6.5 15.8 6.9 C14.4 5.5 12.4 5.6 11.0 7.1 C9.6 8.3 7.3 7.7 3.9 5.8 C4.7 9.0 6.4 11.6 9.0 13.1 Q6.8 15.0 5.2 16.7 Q6.9 16.9 8.8 16.1 C12.9 16.9 16.3 13.9 16.5 9.6 Q18.0 8.1 22.2 6.4 Z M14.6 6.8 a0.85 0.85 0 1 0 0 1.7 a0.85 0.85 0 1 0 0 -1.7 Z"/>
+          </svg>
+        </span>
+        <span class="brand-name">Halcyon</span>
+      </div>
     </div>
 
-    <nav class="seg" id="mainNav" role="tablist" aria-label="主导航">
-      <span class="thumb" id="navThumb" aria-hidden="true"></span>
-      <button type="button" role="tab" data-tab="status" class="on" aria-selected="true">状态</button>
-      <button type="button" role="tab" data-tab="accounts" aria-selected="false">账号</button>
-      <button type="button" role="tab" data-tab="settings" aria-selected="false">设置</button>
-      <button type="button" role="tab" data-tab="logs" aria-selected="false">日志</button>
+    <nav class="side-nav" id="mainNav" role="tablist" aria-label="页面切换">
+      <div class="nav-group-label">网络</div>
+      <button type="button" role="tab" class="nav-item on" data-tab="status" aria-selected="true">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 9.2a7.8 7.8 0 0 1 11 0M5 11.6a4.3 4.3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="13.4" r="1.05" fill="currentColor"/></svg>
+        <span>状态</span>
+      </button>
+      <button type="button" role="tab" class="nav-item" data-tab="accounts" aria-selected="false">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="5.4" r="2.65" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M3.2 13.4c.75-2.1 2.5-3.3 4.8-3.3s4.05 1.2 4.8 3.3" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+        <span>账号</span>
+      </button>
+
+      <div class="nav-group-label">观测</div>
+      <button type="button" role="tab" class="nav-item" data-tab="logs" aria-selected="false">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3 4.5h10M3 8h7.5M3 11.5h9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <span>日志</span>
+      </button>
     </nav>
 
-    <div class="top-acts">
-      <button type="button" class="icon-btn" id="wRefreshBtn" title="刷新状态与会话" aria-label="刷新状态">
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div class="side-foot">
+      <button type="button" class="side-settings-card" id="navSettingsBtn" data-tab="settings" role="tab" aria-selected="false">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M8 2.2v1.3m0 9v1.3M2.2 8h1.3m9 0h1.3M3.9 3.9l.9.9m6.4 6.4.9.9m0-8.2-.9.9m-6.4 6.4-.9.9" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+        <span>设置</span>
+        <svg class="chev-r" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M4.5 3 7.5 6l-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button type="button" class="side-status" id="sideStatusBtn" title="点击返回状态页">
+        <span class="dot sm" id="sideDot" data-state="starting" aria-hidden="true"></span>
+        <span class="side-status-txt mono" id="sideStatusText">启动中…</span>
+        <span class="tag xs" id="wModeBadge" hidden>服务</span>
       </button>
     </div>
-  </header>
+  </aside>
 
-  <!-- TAB 1: STATUS -->
-  <main class="view" id="tab-status" role="tabpanel">
-    <div class="page-col">
-      <div class="list">
-        <div class="row hero-row">
-          <span class="dot lg" id="sDot" data-state="starting" aria-hidden="true"></span>
-          <div class="who">
-            <div class="name hero-title" id="sStateText">启动中…</div>
-            <div class="sub" id="sStateSub"></div>
-          </div>
-          <div class="row-acts">
-            <button type="button" class="btn ghost" id="sRecheckBtn" hidden>重测</button>
-            <button type="button" class="btn primary" id="sActionBtn">登录</button>
-          </div>
-        </div>
+  <!-- RIGHT MAIN PANE -->
+  <div class="main-pane">
+    <header class="main-top win-drag">
+      <button type="button" class="icon-btn expand-btn" id="sideExpandBtn" title="展开侧边栏" aria-label="展开侧边栏">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M6 2.5v11" stroke="currentColor" stroke-width="1.35"/></svg>
+      </button>
 
-        <div class="attempts-box" id="sAttempts" hidden></div>
+      <div class="crumb" id="pageCrumb">状态</div>
 
-        <button type="button" class="row row-btn" id="sAccRow" aria-expanded="false" aria-controls="sAccFold">
-          <span class="ic" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15"><circle cx="8" cy="5.5" r="2.75" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.2 13.4c.7-2.2 2.5-3.4 4.8-3.4s4.1 1.2 4.8 3.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
-          <div class="who">
-            <div class="name">当前账号</div>
-            <div class="sub" id="sAccSub"></div>
-          </div>
-          <span class="val" id="sAccVal">未登录</span>
-          <svg class="chev" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="sub-seg" id="settingsSubNav" role="tablist" aria-label="设置分类" hidden>
+        <button type="button" role="tab" class="on" data-sub="general" aria-selected="true">常规</button>
+        <button type="button" role="tab" data-sub="network" aria-selected="false">网络与门户</button>
+        <button type="button" role="tab" data-sub="system" aria-selected="false">迁移与诊断</button>
+      </div>
+
+      <div class="top-acts">
+        <button type="button" class="icon-btn" id="wRefreshBtn" title="刷新状态与会话" aria-label="刷新状态">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div class="fold" id="sAccFold">
-          <div class="fold-inner"><div class="switch-list" id="sAccList"></div></div>
-        </div>
-
-        <button type="button" class="row row-btn" id="sIpRow" title="点击复制本机 IP">
-          <span class="ic" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15"><circle cx="8" cy="8" r="5.75" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M2.6 8h10.8M8 2.25c1.6 1.7 2.4 3.6 2.4 5.75S9.6 12.05 8 13.75C6.4 12.05 5.6 10.15 5.6 8S6.4 3.95 8 2.25Z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></span>
-          <div class="who">
-            <div class="name">本机 IP</div>
-            <div class="sub" id="sIpSub"></div>
-          </div>
-          <span class="val mono" id="sIpVal">—</span>
-          <span class="hover-hint">复制</span>
+        <button type="button" class="icon-btn" id="wPinBtn" title="窗口置顶" aria-label="窗口置顶" aria-pressed="false" hidden>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.2 2.8h3.6l-.5 3.6 1.9 1.9v1.1H8.6v3.8l-.6.6-.6-.6V9.4H4.8V8.3l1.9-1.9-.5-3.6Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
         </button>
 
-        <button type="button" class="row row-btn" id="sTrafficRow" aria-expanded="false" aria-controls="sTrafficFold" title="点击展开 48 点实时折线">
-          <span class="ic" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15"><path d="M5.2 3.2v9.6m0 0-2.1-2.1m2.1 2.1 2.1-2.1M10.8 12.8V3.2m0 0L8.7 5.3m2.1-2.1 2.1 2.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-          <div class="who">
-            <div class="name">实时流量</div>
-            <div class="sub mono" id="sTrafficSub">仅开窗时采样</div>
-          </div>
-          <span class="val mono" id="sTrafficVal">↓ 0 B/s · ↑ 0 B/s</span>
-          <svg class="chev" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-        <div class="fold" id="sTrafficFold">
-          <div class="fold-inner"><div class="traffic-box">
-            <div class="spark-meta">
-              <span class="mono" id="sSparkAdapter">本机网卡</span>
-              <span class="spark-legend">
-                <i><em class="lg-solid"></em>下载</i>
-                <i><em class="lg-dash"></em>上传</i>
-                <span class="mono" id="sSparkPeak">峰值 0 B/s</span>
-              </span>
-            </div>
-            <svg class="spark-svg" id="sSparkSvg" viewBox="0 0 480 76" preserveAspectRatio="none" aria-label="实时流量折线图">
-              <line x1="0" y1="75" x2="480" y2="75" class="spark-axis"/>
-              <line x1="0" y1="38" x2="480" y2="38" class="spark-grid"/>
-              <path id="sSparkArea" class="spark-area" d=""/>
-              <path id="sSparkUp" class="spark-up" d=""/>
-              <path id="sSparkDown" class="spark-down" d=""/>
-            </svg>
-            <div class="spark-foot">
-              <span>48 秒窗口 · 关窗彻底停止采样</span>
-              <span>每 1 秒更新</span>
-            </div>
-          </div></div>
-        </div>
-
-        <button type="button" class="row row-btn" id="sPortalRow">
-          <span class="ic" aria-hidden="true"><svg viewBox="0 0 16 16" width="15" height="15"><rect x="2.25" y="3.25" width="11.5" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/><rect x="2.25" y="8.75" width="11.5" height="4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/><circle cx="4.75" cy="5.25" r=".7" fill="currentColor"/><circle cx="4.75" cy="10.75" r=".7" fill="currentColor"/></svg></span>
-          <div class="who">
-            <div class="name">认证门户</div>
-            <div class="sub mono" id="sPortalSub"></div>
-          </div>
-          <span class="val mono" id="sPortalVal">未配置</span>
-          <span class="tag" id="sProtoTag" hidden></span>
-        </button>
-      </div>
-
-      <div class="sec-head">
-        <span class="sec-label">自助服务</span>
-        <button type="button" class="text" id="ssRefreshBtn" hidden>刷新余额与设备</button>
-      </div>
-      <div class="list" id="ssCard">
-        <div class="row" id="ssEmptyRow">
-          <div class="who">
-            <div class="name muted-name" id="ssEmptyTitle">未配置自助服务地址</div>
-            <div class="sub" id="ssEmptySub">在设置中填写或使用「自动探测门户」即可查看余额、套餐与在线设备</div>
-          </div>
-          <button type="button" class="btn ghost sm" id="ssGoSettingsBtn">去设置</button>
-        </div>
-
-        <div class="captcha-box" id="ssCaptchaBox" hidden>
-          <div class="captcha-row">
-            <img id="ssCaptchaImg" alt="验证码" title="点击刷新验证码">
-            <button type="button" class="captcha-fallback" id="ssCaptchaFallback" hidden>点击刷新验证码</button>
-            <input type="text" id="ssCaptchaInput" class="inp sm" placeholder="输入验证码" autocomplete="off" spellcheck="false">
-            <button type="button" class="btn primary sm" id="ssCaptchaSubmit">提交</button>
-            <button type="button" class="btn ghost sm" id="ssCaptchaReload">换一张</button>
-          </div>
-          <div class="sub err-text" id="ssCaptchaMsg"></div>
-        </div>
-
-        <div id="ssInfoWrap" hidden>
-          <div class="row">
-            <div class="who">
-              <div class="name">账户余额</div>
-              <div class="sub" id="ssPkgSub">—</div>
-            </div>
-            <span class="tag danger" id="ssStopTag" hidden>已停机</span>
-            <span class="val mono strong" id="ssBalanceVal">—</span>
-          </div>
-          <div class="row" id="ssFlowRow" hidden>
-            <div class="who">
-              <div class="name">套餐流量</div>
-              <div class="sub" id="ssFlowSub"></div>
-            </div>
-            <span class="val mono" id="ssFlowVal">—</span>
-          </div>
-          <div class="row" id="ssDevicesHead">
-            <div class="who">
-              <div class="name">在线设备</div>
-              <div class="sub" id="ssDevicesSub"></div>
-            </div>
-            <span class="val mono" id="ssDevicesCount">0</span>
-          </div>
-          <div id="ssDevicesList"></div>
+        <div class="win-ctls" id="winCtls" hidden>
+          <span class="win-sep" aria-hidden="true"></span>
+          <button type="button" class="win-btn" id="wMinBtn" title="最小化" aria-label="最小化">
+            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          </button>
+          <button type="button" class="win-btn" id="wMaxBtn" title="最大化" aria-label="最大化">
+            <svg id="wMaxIcon" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.15"/></svg>
+          </button>
+          <button type="button" class="win-btn close" id="wCloseBtn" title="关闭窗口" aria-label="关闭窗口">
+            <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.5 2.5 9.5 9.5M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>
+          </button>
         </div>
       </div>
-    </div>
-  </main>
+    </header>
 
-  <!-- TAB 2: ACCOUNTS -->
-  <main class="view" id="tab-accounts" role="tabpanel" hidden>
-    <div class="page-col">
-      <div class="sec-head first">
-        <span class="sec-label">账号优先级（第 1 项为主账号，悬停左侧可拖拽排序）</span>
-        <button type="button" class="btn primary sm" id="accAddBtn">＋ 新增账号</button>
-      </div>
-      <div class="banner warn" id="accWarnBanner" hidden></div>
-      <div class="list" id="accList"></div>
-      <div class="fold" id="accNewFold">
-        <div class="fold-inner">
-          <div class="list editor-card" id="accNewCard"></div>
-        </div>
-      </div>
-      <p class="foot-note">密码在 Windows 上通过当前账户 DPAPI（与 v2.2.2 兼容）加密存储，接口永不返回明文密码；编辑账号时密码留空即保留原密文。</p>
-    </div>
-  </main>
-
-  <!-- TAB 3: SETTINGS -->
-  <main class="view" id="tab-settings" role="tabpanel" hidden>
-    <div class="page-col">
-      <div class="sec-head first">
-        <span class="sec-label">高校预设与自动探测</span>
-        <span class="sec-meta mono" id="presetCountMeta">34 条预设</span>
-      </div>
-      <div class="list">
-        <div class="row pref stack-sm">
-          <div class="who">
-            <div class="name">搜索并应用高校预设</div>
-            <div class="sub" id="presetCurSub">覆盖 33 所 Dr.COM / 华为高校协议与运营商后缀</div>
-          </div>
-          <div class="preset-box">
-            <input type="search" id="presetSearch" class="inp" placeholder="搜索学校名称、协议或 ID…" autocomplete="off" spellcheck="false">
-          </div>
-        </div>
-        <div class="preset-results" id="presetResults" hidden></div>
-
-        <div class="row pref stack-sm">
-          <div class="who">
-            <div class="name">一键自动探测门户</div>
-            <div class="sub">检测强制门户 302 跳转、协议类型、账号前缀与自助服务；自动识别深澜 / 锐捷</div>
-          </div>
-          <div class="inline-grp">
-            <input type="text" id="discHint" class="inp sm" placeholder="可选：门户 IP/域名" autocomplete="off" spellcheck="false">
-            <button type="button" class="btn ghost sm" id="discRunBtn">开始探测</button>
-          </div>
-        </div>
-        <div class="inline-panel" id="discResultBox" hidden></div>
-      </div>
-
-      <div class="sec-head">
-        <span class="sec-label">门户与协议参数</span>
-        <button type="button" class="btn ghost sm" id="cfgSaveBtn">保存设置</button>
-      </div>
-      <div class="list" id="cfgForm">
-        <div class="row pref">
-          <div class="who"><div class="name">门户地址</div><div class="sub">IP 或域名（不含协议与端口）</div></div>
-          <input type="text" id="cfgHost" class="inp mono" placeholder="例如 10.x.x.x" autocomplete="off" spellcheck="false">
-        </div>
-        <div class="row pref">
-          <div class="who"><div class="name">协议方案与端口</div><div class="sub">常用 http:801、https:802、http:80</div></div>
-          <div class="inline-grp">
-            <select id="cfgScheme" class="inp xs"><option value="http">http</option><option value="https">https</option></select>
-            <input type="number" id="cfgPort" class="inp xs mono" min="1" max="65535" value="801">
-          </div>
-        </div>
-        <div class="row pref">
-          <div class="who"><div class="name">认证协议类型</div><div class="sub">ePortal / 旧版 c=Portal / ACSetting / 经典 Dr.COM</div></div>
-          <select id="cfgProtocol" class="inp">
-            <option value="eportal">eportal（新版 /eportal/portal/login）</option>
-            <option value="eportal_legacy">eportal_legacy（c=Portal）</option>
-            <option value="acsetting">acsetting（c=ACSetting）</option>
-            <option value="drcom">drcom（经典 /drcom/login）</option>
-          </select>
-        </div>
-        <div class="row pref">
-          <div class="who"><div class="name">请求方式与账号前缀</div><div class="sub">auto 读取 loadConfig，也可手填 ,0, 或 ,1,</div></div>
-          <div class="inline-grp">
-            <select id="cfgHttpMethod" class="inp xs"><option value="get">GET</option><option value="post">POST</option></select>
-            <input type="text" id="cfgPrefix" class="inp mono prefix-inp" placeholder="auto / ,0," list="prefixHints">
-            <datalist id="prefixHints">
-              <option value="auto"></option>
-              <option value=""></option>
-              <option value=",0,"></option>
-              <option value=",1,"></option>
-            </datalist>
-          </div>
-        </div>
-        <div class="row pref">
-          <div class="who"><div class="name">忽略 HTTPS 证书校验</div><div class="sub">仅用于校园网自签名证书（如 :802）</div></div>
-          <label class="switch"><input type="checkbox" id="cfgInsecureTls"><i></i></label>
-        </div>
-        <div class="row pref">
-          <div class="who"><div class="name">自助服务网址</div><div class="sub">可选，用于查询余额、套餐与在线设备下线</div></div>
-          <input type="text" id="cfgSelfUrl" class="inp mono" placeholder="http://...:8080/Self" autocomplete="off" spellcheck="false">
-        </div>
-      </div>
-
-      <details class="adv-fold" id="advFold">
-        <summary>高级协议参数（AC / 静态 IP / MAC / ipm）</summary>
+    <!-- TAB 1: STATUS -->
+    <main class="view" id="tab-status" role="tabpanel">
+      <div class="page-col">
         <div class="list">
-          <div class="row pref">
-            <div class="who"><div class="name">login_method / terminal_type</div><div class="sub">1=PC，2=移动</div></div>
-            <div class="inline-grp">
-              <input type="number" id="cfgLoginMethod" class="inp xs mono" min="0" max="99" value="1">
-              <select id="cfgTerminalType" class="inp xs"><option value="1">1 (PC)</option><option value="2">2 (移动)</option></select>
+          <div class="row hero-row">
+            <span class="dot lg" id="sDot" data-state="starting" aria-hidden="true"></span>
+            <div class="who">
+              <div class="name hero-title" id="sStateText">启动中…</div>
+              <div class="sub" id="sStateSub"></div>
+            </div>
+            <div class="row-acts">
+              <button type="button" class="btn ghost" id="sRecheckBtn" hidden>重测</button>
+              <button type="button" class="btn primary" id="sActionBtn">登录</button>
             </div>
           </div>
-          <div class="row pref">
-            <div class="who"><div class="name">jsVersion</div></div>
-            <input type="text" id="cfgJsVersion" class="inp sm mono" value="4.1.3">
+
+          <div class="attempts-box" id="sAttempts" hidden></div>
+
+          <button type="button" class="row row-btn" id="sAccRow" aria-expanded="false" aria-controls="sAccFold">
+            <div class="who">
+              <div class="name">当前账号</div>
+              <div class="sub" id="sAccSub"></div>
+            </div>
+            <span class="val" id="sAccVal">未登录</span>
+            <svg class="chev" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="fold" id="sAccFold">
+            <div class="fold-inner"><div class="switch-list" id="sAccList"></div></div>
           </div>
-          <div class="row pref">
-            <div class="who"><div class="name">发送十六进制 ipm</div><div class="sub">部分 ACSetting 校园网需要（如聊城大学）</div></div>
-            <label class="switch"><input type="checkbox" id="cfgSendIpm"><i></i></label>
+
+          <button type="button" class="row row-btn" id="sIpRow" title="点击复制本机 IP">
+            <div class="who">
+              <div class="name">本机 IP</div>
+              <div class="sub" id="sIpSub"></div>
+            </div>
+            <span class="val mono" id="sIpVal">—</span>
+            <span class="hover-hint">复制</span>
+          </button>
+
+          <button type="button" class="row row-btn" id="sTrafficRow" aria-expanded="false" aria-controls="sTrafficFold" title="点击展开 48 点实时折线">
+            <div class="who">
+              <div class="name">实时流量</div>
+              <div class="sub mono" id="sTrafficSub">仅开窗时采样</div>
+            </div>
+            <span class="val mono" id="sTrafficVal">↓ 0 B/s · ↑ 0 B/s</span>
+            <svg class="chev" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="fold" id="sTrafficFold">
+            <div class="fold-inner"><div class="traffic-box">
+              <div class="spark-meta">
+                <span class="mono" id="sSparkAdapter">本机网卡</span>
+                <span class="spark-legend">
+                  <i><em class="lg-solid"></em>下载</i>
+                  <i><em class="lg-dash"></em>上传</i>
+                  <span class="mono" id="sSparkPeak">峰值 0 B/s</span>
+                </span>
+              </div>
+              <svg class="spark-svg" id="sSparkSvg" viewBox="0 0 480 76" preserveAspectRatio="none" aria-label="实时流量折线图">
+                <line x1="0" y1="75" x2="480" y2="75" class="spark-axis"/>
+                <line x1="0" y1="38" x2="480" y2="38" class="spark-grid"/>
+                <path id="sSparkArea" class="spark-area" d=""/>
+                <path id="sSparkUp" class="spark-up" d=""/>
+                <path id="sSparkDown" class="spark-down" d=""/>
+              </svg>
+              <div class="spark-foot">
+                <span>48 秒窗口 · 关窗彻底停止采样</span>
+                <span>每 1 秒更新</span>
+              </div>
+            </div></div>
           </div>
-          <div class="row pref">
-            <div class="who"><div class="name">wlan_ac_ip / wlan_ac_name</div></div>
-            <div class="inline-grp">
-              <input type="text" id="cfgAcIp" class="inp sm mono" placeholder="AC IP">
-              <input type="text" id="cfgAcName" class="inp sm mono" placeholder="AC Name">
+
+          <button type="button" class="row row-btn" id="sPortalRow">
+            <div class="who">
+              <div class="name">认证门户</div>
+              <div class="sub mono" id="sPortalSub"></div>
+            </div>
+            <span class="val mono" id="sPortalVal">未配置</span>
+            <span class="tag" id="sProtoTag" hidden></span>
+          </button>
+        </div>
+
+        <div class="sec-head">
+          <span class="sec-label">自助服务</span>
+          <button type="button" class="text" id="ssRefreshBtn" hidden>刷新余额与设备</button>
+        </div>
+        <div class="list" id="ssCard">
+          <div class="row" id="ssEmptyRow">
+            <div class="who">
+              <div class="name muted-name" id="ssEmptyTitle">未配置自助服务地址</div>
+              <div class="sub" id="ssEmptySub">配置后可查看账户余额、套餐流量与在线设备</div>
+            </div>
+            <button type="button" class="text" id="ssGoSettingsBtn">去配置…</button>
+          </div>
+
+          <div class="captcha-box" id="ssCaptchaBox" hidden>
+            <div class="captcha-row">
+              <img id="ssCaptchaImg" alt="验证码" title="点击刷新验证码">
+              <button type="button" class="captcha-fallback" id="ssCaptchaFallback" hidden>点击刷新验证码</button>
+              <input type="text" id="ssCaptchaInput" class="inp sm" placeholder="输入验证码" autocomplete="off" spellcheck="false">
+              <button type="button" class="btn primary sm" id="ssCaptchaSubmit">提交</button>
+              <button type="button" class="btn ghost sm" id="ssCaptchaReload">换一张</button>
+            </div>
+            <div class="sub err-text" id="ssCaptchaMsg"></div>
+          </div>
+
+          <div id="ssInfoWrap" hidden>
+            <div class="row">
+              <div class="who">
+                <div class="name">账户余额</div>
+                <div class="sub" id="ssPkgSub">—</div>
+              </div>
+              <span class="tag danger" id="ssStopTag" hidden>已停机</span>
+              <span class="val mono strong" id="ssBalanceVal">—</span>
+            </div>
+            <div class="row" id="ssFlowRow" hidden>
+              <div class="who">
+                <div class="name">套餐流量</div>
+                <div class="sub" id="ssFlowSub"></div>
+              </div>
+              <span class="val mono" id="ssFlowVal">—</span>
+            </div>
+            <div class="row" id="ssDevicesHead">
+              <div class="who">
+                <div class="name">在线设备</div>
+                <div class="sub" id="ssDevicesSub"></div>
+              </div>
+              <span class="val mono" id="ssDevicesCount">0</span>
+            </div>
+            <div id="ssDevicesList"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 2: ACCOUNTS -->
+    <main class="view" id="tab-accounts" role="tabpanel" hidden>
+      <div class="page-col">
+        <div class="sec-head first">
+          <span class="sec-label">第 1 项为主账号，悬停左侧可拖拽调整顺序</span>
+          <button type="button" class="btn primary sm" id="accAddBtn">＋ 新增账号</button>
+        </div>
+        <div class="banner warn" id="accWarnBanner" hidden></div>
+        <div class="list" id="accList"></div>
+        <div class="fold" id="accNewFold">
+          <div class="fold-inner">
+            <div class="list editor-card" id="accNewCard"></div>
+          </div>
+        </div>
+        <p class="foot-note">密码使用 Windows DPAPI 本地加密存储（向下兼容旧版密文），接口永不返回明文；编辑账号时密码留空即保留原密文。</p>
+      </div>
+    </main>
+
+    <!-- TAB 3: SETTINGS (3 calm Magpie sub-pages) -->
+    <main class="view" id="tab-settings" role="tabpanel" hidden>
+      <div class="page-col">
+        <!-- SUB-PAGE 1: GENERAL (Magpie-clean instant-apply rows) -->
+        <section id="set-general">
+          <div class="list">
+            <div class="row pref">
+              <div class="who"><div class="name">外观</div></div>
+              <div class="mini-seg" id="themeSeg" role="radiogroup" aria-label="界面外观">
+                <button type="button" role="radio" aria-checked="false" data-theme-opt="system">跟随系统</button>
+                <button type="button" role="radio" aria-checked="false" data-theme-opt="light">浅色</button>
+                <button type="button" role="radio" aria-checked="false" data-theme-opt="dark">深色</button>
+              </div>
+            </div>
+
+            <div class="row pref">
+              <div class="who"><div class="name">强调色</div></div>
+              <div class="accent-dots" id="accentDots" role="radiogroup" aria-label="强调色">
+                <button type="button" class="ac-dot" data-accent-opt="mono" title="极简炭黑" aria-label="极简炭黑"></button>
+                <button type="button" class="ac-dot" data-accent-opt="teal" title="翠鸟青" aria-label="翠鸟青"></button>
+                <button type="button" class="ac-dot" data-accent-opt="blue" title="天科蓝" aria-label="天科蓝"></button>
+                <button type="button" class="ac-dot" data-accent-opt="green" title="松林绿" aria-label="松林绿"></button>
+                <button type="button" class="ac-dot" data-accent-opt="amber" title="暖琥珀" aria-label="暖琥珀"></button>
+                <button type="button" class="ac-dot" data-accent-opt="indigo" title="靛蓝紫" aria-label="靛蓝紫"></button>
+              </div>
+            </div>
+
+            <div class="row pref">
+              <div class="who"><div class="name">文字大小</div></div>
+              <div class="mini-seg" id="scaleSeg" role="radiogroup" aria-label="文字大小">
+                <button type="button" role="radio" aria-checked="false" data-scale-opt="95">95%</button>
+                <button type="button" role="radio" aria-checked="false" data-scale-opt="100">100%</button>
+                <button type="button" role="radio" aria-checked="false" data-scale-opt="110">110%</button>
+                <button type="button" role="radio" aria-checked="false" data-scale-opt="120">120%</button>
+              </div>
+            </div>
+
+            <div class="row pref">
+              <div class="who"><div class="name">状态变化通知</div></div>
+              <div class="inline-grp">
+                <button type="button" class="text" id="notifyTestBtn">测试…</button>
+                <div class="bool-seg" data-for="cfgNotify" role="radiogroup" aria-label="状态变化通知">
+                  <input type="checkbox" id="cfgNotify" hidden>
+                  <button type="button" data-val="0">关闭</button>
+                  <button type="button" data-val="1">开启</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="row pref" id="autostartRow">
+              <div class="who">
+                <div class="name">开机自动启动</div>
+                <div class="sub">随当前用户登录静默启动托盘</div>
+              </div>
+              <div class="bool-seg" data-for="autostartToggle" role="radiogroup" aria-label="开机自动启动">
+                <input type="checkbox" id="autostartToggle" hidden>
+                <button type="button" data-val="0">关闭</button>
+                <button type="button" data-val="1">开启</button>
+              </div>
+            </div>
+
+            <div class="row pref" id="serviceRow">
+              <div class="who">
+                <div class="name">Windows 系统服务</div>
+                <div class="sub" id="serviceSub">开机登录前自动联网（仅建议个人电脑开启）</div>
+              </div>
+              <div class="inline-grp">
+                <span class="tag" id="serviceTag">未安装</span>
+                <button type="button" class="btn ghost sm" id="serviceActionBtn">安装服务</button>
+              </div>
             </div>
           </div>
-          <div class="row pref">
-            <div class="who"><div class="name">手动 wlan_user_ip / MAC</div><div class="sub">留空自动按门户路由探测物理网卡</div></div>
-            <div class="inline-grp">
-              <input type="text" id="cfgUserIp" class="inp sm mono" placeholder="留空自动">
-              <input type="text" id="cfgUserMac" class="inp sm mono" placeholder="留空自动">
+        </section>
+
+        <!-- SUB-PAGE 2: NETWORK & PORTAL -->
+        <section id="set-network" hidden>
+          <div class="sec-head first">
+            <span class="sec-label">高校预设与自动探测</span>
+            <span class="sec-meta mono" id="presetCountMeta">34 条预设</span>
+          </div>
+          <div class="list">
+            <div class="row pref stack-sm">
+              <div class="who">
+                <div class="name">高校预设</div>
+                <div class="sub" id="presetCurSub">覆盖 33 所 Dr.COM / 华为高校</div>
+              </div>
+              <div class="preset-box">
+                <input type="search" id="presetSearch" class="inp" placeholder="搜索学校名称、协议或 ID…" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+            <div class="preset-results" id="presetResults" hidden></div>
+
+            <div class="row pref stack-sm">
+              <div class="who">
+                <div class="name">自动探测门户</div>
+                <div class="sub">自动识别协议类型、账号前缀与深澜 / 锐捷</div>
+              </div>
+              <div class="inline-grp">
+                <input type="text" id="discHint" class="inp sm" placeholder="可选：门户 IP" autocomplete="off" spellcheck="false">
+                <button type="button" class="btn ghost sm" id="discRunBtn">开始探测</button>
+              </div>
+            </div>
+            <div class="inline-panel" id="discResultBox" hidden></div>
+          </div>
+
+          <div class="sec-head">
+            <span class="sec-label">门户与守护参数</span>
+            <button type="button" class="btn ghost sm" id="cfgSaveBtn">保存设置</button>
+          </div>
+          <div class="list" id="cfgForm">
+            <div class="row pref">
+              <div class="who"><div class="name">门户地址</div></div>
+              <input type="text" id="cfgHost" class="inp mono" placeholder="例如 10.x.x.x" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="row pref">
+              <div class="who"><div class="name">方案与端口</div></div>
+              <div class="inline-grp">
+                <select id="cfgScheme" class="inp xs"><option value="http">http</option><option value="https">https</option></select>
+                <input type="number" id="cfgPort" class="inp xs mono" min="1" max="65535" value="801">
+              </div>
+            </div>
+            <div class="row pref">
+              <div class="who"><div class="name">认证协议</div></div>
+              <select id="cfgProtocol" class="inp">
+                <option value="eportal">eportal（新版 /eportal/portal/login）</option>
+                <option value="eportal_legacy">eportal_legacy（c=Portal）</option>
+                <option value="acsetting">acsetting（c=ACSetting）</option>
+                <option value="drcom">drcom（经典 /drcom/login）</option>
+              </select>
+            </div>
+            <div class="row pref">
+              <div class="who"><div class="name">请求方式与前缀</div></div>
+              <div class="inline-grp">
+                <select id="cfgHttpMethod" class="inp xs"><option value="get">GET</option><option value="post">POST</option></select>
+                <input type="text" id="cfgPrefix" class="inp mono prefix-inp" placeholder="auto / ,0," list="prefixHints">
+                <datalist id="prefixHints">
+                  <option value="auto"></option>
+                  <option value=""></option>
+                  <option value=",0,"></option>
+                  <option value=",1,"></option>
+                </datalist>
+              </div>
+            </div>
+            <div class="row pref">
+              <div class="who">
+                <div class="name">忽略 HTTPS 证书校验</div>
+                <div class="sub">仅用于校园网自签名证书</div>
+              </div>
+              <div class="bool-seg" data-for="cfgInsecureTls" role="radiogroup" aria-label="忽略 HTTPS 证书校验">
+                <input type="checkbox" id="cfgInsecureTls" hidden>
+                <button type="button" data-val="0">关闭</button>
+                <button type="button" data-val="1">开启</button>
+              </div>
+            </div>
+            <div class="row pref">
+              <div class="who"><div class="name">自助服务网址</div></div>
+              <input type="text" id="cfgSelfUrl" class="inp mono" placeholder="可选，如 http://...:8080/Self" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="row pref">
+              <div class="who">
+                <div class="name">兜底间隔与重试</div>
+                <div class="sub">平时由网卡/唤醒秒级触发</div>
+              </div>
+              <div class="inline-grp">
+                <input type="number" id="cfgInterval" class="inp num-inp mono" min="10" max="86400" value="60" title="兜底检测秒数"><span class="unit">秒</span>
+                <input type="number" id="cfgRetry" class="inp num-inp mono" min="1" max="20" value="3" title="重试次数"><span class="unit">次</span>
+                <input type="number" id="cfgWait" class="inp num-inp mono" min="5" max="600" value="45" title="放行等待秒数"><span class="unit">s放行</span>
+              </div>
             </div>
           </div>
-        </div>
-      </details>
 
-      <div class="sec-head"><span class="sec-label">守护策略与通知</span></div>
-      <div class="list">
-        <div class="row pref">
-          <div class="who"><div class="name">兜底检测间隔（秒）</div><div class="sub">平时由网卡/唤醒事件触发；小于 10 秒将自动回落为 60 秒</div></div>
-          <input type="number" id="cfgInterval" class="inp xs mono" min="10" max="86400" value="60">
-        </div>
-        <div class="row pref">
-          <div class="who"><div class="name">单账号重试与放行等待</div><div class="sub">登录接口成功后轮询等待 AC 放行</div></div>
+          <details class="adv-fold" id="advFold">
+            <summary>高级协议参数（AC / 静态 IP / MAC / ipm）</summary>
+            <div class="list">
+              <div class="row pref">
+                <div class="who"><div class="name">login_method / terminal_type</div></div>
+                <div class="inline-grp">
+                  <input type="number" id="cfgLoginMethod" class="inp xs mono" min="0" max="99" value="1">
+                  <select id="cfgTerminalType" class="inp xs"><option value="1">1 (PC)</option><option value="2">2 (移动)</option></select>
+                </div>
+              </div>
+              <div class="row pref">
+                <div class="who"><div class="name">jsVersion</div></div>
+                <input type="text" id="cfgJsVersion" class="inp sm mono" value="4.1.3">
+              </div>
+              <div class="row pref">
+                <div class="who"><div class="name">发送十六进制 ipm</div></div>
+                <div class="bool-seg" data-for="cfgSendIpm" role="radiogroup" aria-label="发送十六进制 ipm">
+                  <input type="checkbox" id="cfgSendIpm" hidden>
+                  <button type="button" data-val="0">关闭</button>
+                  <button type="button" data-val="1">开启</button>
+                </div>
+              </div>
+              <div class="row pref">
+                <div class="who"><div class="name">wlan_ac_ip / wlan_ac_name</div></div>
+                <div class="inline-grp">
+                  <input type="text" id="cfgAcIp" class="inp sm mono" placeholder="AC IP">
+                  <input type="text" id="cfgAcName" class="inp sm mono" placeholder="AC Name">
+                </div>
+              </div>
+              <div class="row pref">
+                <div class="who"><div class="name">手动 IP / MAC</div></div>
+                <div class="inline-grp">
+                  <input type="text" id="cfgUserIp" class="inp sm mono" placeholder="留空自动">
+                  <input type="text" id="cfgUserMac" class="inp sm mono" placeholder="留空自动">
+                </div>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <!-- SUB-PAGE 3: MIGRATION, DIAG & UPDATE -->
+        <section id="set-system" hidden>
+          <div class="list">
+            <div class="row pref stack-sm">
+              <div class="who">
+                <div class="name">导入旧版配置</div>
+                <div class="sub">支持 WinUI 3 / Go，覆盖前自动备份</div>
+              </div>
+              <div class="inline-grp">
+                <input type="text" id="migrateDir" class="inp sm mono path-inp" placeholder="旧版程序目录路径">
+                <button type="button" class="text" id="migrateBrowseBtn" hidden>选择…</button>
+                <button type="button" class="btn ghost sm" id="migrateBtn">导入</button>
+              </div>
+            </div>
+            <div class="inline-panel" id="legacyChips" hidden></div>
+
+            <div class="row pref">
+              <div class="who">
+                <div class="name">网络诊断</div>
+                <div class="sub">导出前自动抹除密码、学号、姓名与 IP</div>
+              </div>
+              <div class="inline-grp">
+                <button type="button" class="btn ghost sm" id="diagRunBtn">运行诊断</button>
+                <button type="button" class="btn ghost sm" id="diagExportBtn">导出脱敏包</button>
+              </div>
+            </div>
+            <div class="inline-panel" id="diagResultBox" hidden></div>
+
+            <div class="row pref">
+              <div class="who">
+                <div class="name">版本与更新</div>
+                <div class="sub mono" id="updateSub">当前版本 v3.0.0 · 仅手动查询 GitHub Releases</div>
+              </div>
+              <div class="inline-grp">
+                <button type="button" class="btn ghost sm" id="updateOpenBtn" hidden>前往下载 ↗</button>
+                <button type="button" class="btn ghost sm" id="updateCheckBtn">检查更新</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- TAB 4: LOGS -->
+    <main class="view view-logs" id="tab-logs" role="tabpanel" hidden>
+      <div class="page-col logs-col">
+        <div class="log-bar">
+          <div class="mini-seg" id="logFilterSeg">
+            <button type="button" data-lvl="ALL" class="on">全部</button>
+            <button type="button" data-lvl="WARN">警告</button>
+            <button type="button" data-lvl="ERROR">错误</button>
+          </div>
+          <input type="search" id="logSearch" class="inp sm" placeholder="筛选日志…" autocomplete="off" spellcheck="false">
           <div class="inline-grp">
-            <input type="number" id="cfgRetry" class="inp num-inp mono" min="1" max="20" value="3" title="重试次数"><span class="unit">次</span>
-            <input type="number" id="cfgWait" class="inp num-inp mono" min="5" max="600" value="45" title="放行等待秒数"><span class="unit">秒</span>
+            <button type="button" class="btn ghost sm" id="logCopyBtn">复制</button>
+            <button type="button" class="btn ghost sm" id="logExportBtn">导出</button>
           </div>
         </div>
-        <div class="row pref">
-          <div class="who"><div class="name">状态变化桌面通知</div><div class="sub">自动登录、切换备选账号或全部失败时提醒</div></div>
-          <div class="inline-grp">
-            <button type="button" class="btn ghost sm" id="notifyTestBtn">测试通知</button>
-            <label class="switch"><input type="checkbox" id="cfgNotify"><i></i></label>
-          </div>
+        <div class="list log-list">
+          <pre class="log-pre" id="logPre"></pre>
         </div>
       </div>
-
-      <div class="sec-head"><span class="sec-label">外观与常驻模式</span></div>
-      <div class="list">
-        <div class="row pref">
-          <div class="who"><div class="name">界面外观</div><div class="sub">浅色 / 深色 / 跟随系统（同步 Windows 标题栏）</div></div>
-          <div class="mini-seg" id="themeSeg" role="radiogroup" aria-label="界面外观">
-            <button type="button" role="radio" aria-checked="false" data-theme-opt="light">浅色</button>
-            <button type="button" role="radio" aria-checked="false" data-theme-opt="dark">深色</button>
-            <button type="button" role="radio" aria-checked="false" data-theme-opt="system">跟随</button>
-          </div>
-        </div>
-        <div class="row pref" id="autostartRow">
-          <div class="who"><div class="name">随当前用户开机自启</div><div class="sub">零管理员权限，原地解密旧版 DPAPI 密码</div></div>
-          <label class="switch"><input type="checkbox" id="autostartToggle"><i></i></label>
-        </div>
-        <div class="row pref" id="serviceRow">
-          <div class="who">
-            <div class="name">Windows 系统服务（登录前联网）</div>
-            <div class="sub" id="serviceSub">通过一次性命名管道与 DPAPI LOCAL_MACHINE 迁移凭据（明文不落盘）；适用于个人单用户电脑，多人共享电脑请保持默认用户模式</div>
-          </div>
-          <div class="inline-grp">
-            <span class="tag" id="serviceTag">未安装</span>
-            <button type="button" class="btn ghost sm" id="serviceActionBtn">安装服务</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="sec-head"><span class="sec-label">迁移、诊断与更新</span></div>
-      <div class="list">
-        <div class="row pref stack-sm">
-          <div class="who">
-            <div class="name">从旧版目录导入配置</div>
-            <div class="sub">支持 WinUI 3 v2.x 与 Go v1，覆盖前自动备份现有文件</div>
-          </div>
-          <div class="inline-grp">
-            <input type="text" id="migrateDir" class="inp sm mono path-inp" placeholder="旧版程序目录路径">
-            <button type="button" class="btn ghost sm" id="migrateBrowseBtn" hidden>浏览…</button>
-            <button type="button" class="btn ghost sm" id="migrateBtn">导入</button>
-          </div>
-        </div>
-        <div class="inline-panel" id="legacyChips" hidden></div>
-
-        <div class="row pref">
-          <div class="who">
-            <div class="name">诊断与脱敏导出</div>
-            <div class="sub">导出前自动抹除密码、DPAPI 密文、学号、姓名与门户/本机 IP</div>
-          </div>
-          <div class="inline-grp">
-            <button type="button" class="btn ghost sm" id="diagRunBtn">网络诊断</button>
-            <button type="button" class="btn ghost sm" id="diagExportBtn">导出脱敏诊断</button>
-          </div>
-        </div>
-        <div class="inline-panel" id="diagResultBox" hidden></div>
-
-        <div class="row pref">
-          <div class="who">
-            <div class="name">检查更新</div>
-            <div class="sub mono" id="updateSub">当前版本 v3.0.0 · 仅手动查询 GitHub Releases，不静默下载覆盖</div>
-          </div>
-          <div class="inline-grp">
-            <button type="button" class="btn ghost sm" id="updateOpenBtn" hidden>前往下载 ↗</button>
-            <button type="button" class="btn ghost sm" id="updateCheckBtn">检查更新</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </main>
-
-  <!-- TAB 4: LOGS -->
-  <main class="view view-logs" id="tab-logs" role="tabpanel" hidden>
-    <div class="page-col logs-col">
-      <div class="log-bar">
-        <div class="mini-seg" id="logFilterSeg">
-          <button type="button" data-lvl="ALL" class="on">全部</button>
-          <button type="button" data-lvl="WARN">警告</button>
-          <button type="button" data-lvl="ERROR">错误</button>
-        </div>
-        <input type="search" id="logSearch" class="inp sm" placeholder="筛选日志…" autocomplete="off" spellcheck="false">
-        <div class="inline-grp">
-          <button type="button" class="btn ghost sm" id="logCopyBtn">复制</button>
-          <button type="button" class="btn ghost sm" id="logExportBtn">导出</button>
-        </div>
-      </div>
-      <div class="list log-list">
-        <pre class="log-pre" id="logPre"></pre>
-      </div>
-    </div>
-  </main>
+    </main>
+  </div>
 </div>
 
 <div class="dirty-bar" id="cfgDirtyBar" hidden>
-  <span>有未保存的设置更改</span>
+  <span>网络与门户参数有未保存更改</span>
   <button type="button" class="btn primary sm" id="cfgDirtySaveBtn">保存设置</button>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

@@ -121,6 +121,79 @@
     syncThemeSeg();
   }
 
+  function syncAccentDots() {
+    const a = document.documentElement.dataset.accent || 'mono';
+    const wrap = $('accentDots');
+    if (wrap) {
+      wrap.querySelectorAll('button').forEach((b) => {
+        const on = b.dataset.accentOpt === a;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+      });
+    }
+  }
+
+  function applyAccent(accent) {
+    const a = ['mono', 'teal', 'blue', 'green', 'amber', 'indigo'].includes(accent) ? accent : 'mono';
+    document.documentElement.dataset.accent = a;
+    try { localStorage.setItem('cn_accent', a); } catch (_) {}
+    syncAccentDots();
+  }
+
+  function syncScaleSeg() {
+    const s = String(document.documentElement.dataset.scale || '100');
+    const seg = $('scaleSeg');
+    if (seg) {
+      seg.querySelectorAll('button').forEach((b) => {
+        const on = b.dataset.scaleOpt === s;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+      });
+    }
+  }
+
+  function applyScale(scale) {
+    const s = ['95', '100', '110', '120'].includes(String(scale)) ? String(scale) : '100';
+    document.documentElement.dataset.scale = s;
+    try { localStorage.setItem('cn_scale', s); } catch (_) {}
+    syncScaleSeg();
+  }
+
+  function syncBoolSeg(id) {
+    const inp = $(id);
+    if (!inp) return;
+    const seg = document.querySelector(`.bool-seg[data-for="${id}"]`);
+    if (!seg) return;
+    const on = !!inp.checked;
+    seg.querySelectorAll('button').forEach((b) => {
+      const active = (b.dataset.val === '1') === on;
+      b.classList.toggle('on', active);
+      b.setAttribute('aria-checked', String(active));
+    });
+  }
+
+  function syncAllBoolSegs() {
+    document.querySelectorAll('.bool-seg[data-for]').forEach((seg) => syncBoolSeg(seg.dataset.for));
+  }
+
+  function initBoolSegs() {
+    document.querySelectorAll('.bool-seg[data-for]').forEach((seg) => {
+      const id = seg.dataset.for;
+      seg.querySelectorAll('button').forEach((b) => {
+        b.addEventListener('click', () => {
+          const inp = $(id);
+          if (!inp || inp.disabled) return;
+          const want = b.dataset.val === '1';
+          if (inp.checked === want) return;
+          inp.checked = want;
+          syncBoolSeg(id);
+          inp.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      });
+    });
+    syncAllBoolSegs();
+  }
+
   const state = {
     version: '3.0.0',
     mode: 'user',
@@ -142,6 +215,7 @@
     logFilter: 'ALL',
     logQuery: '',
     activeTab: 'status',
+    settingsSub: 'general',
     panelAccOpen: false,
     statusAccOpen: false,
     sparkOpen: false,
@@ -236,6 +310,8 @@
       try {
         state.config = JSON.parse(e.data);
         applyTheme(state.config.ui_theme || 'light');
+        if (state.config.ui_accent) applyAccent(state.config.ui_accent);
+        if (state.config.ui_font_scale) applyScale(state.config.ui_font_scale);
         if (!state.cfgDirty && !IS_PANEL) fillConfigForm();
         renderAllStatus();
         if (!IS_PANEL) renderSelfService();
@@ -425,6 +501,14 @@
     if (!st) return;
     $('sDot').dataset.state = st.state;
     $('sStateText').textContent = st.state_text || '启动中';
+    const sideDot = $('sideDot');
+    const sideTxt = $('sideStatusText');
+    if (sideDot) sideDot.dataset.state = st.state;
+    if (sideTxt) {
+      sideTxt.textContent = st.state === 'online' && st.ip
+        ? `${st.state_text} · ${st.ip}`
+        : (st.state_text || '启动中…');
+    }
 
     const subs = [];
     if (st.state === 'failed' && st.cooldown_sec > 0) subs.push(`${st.cooldown_sec} 秒后自动重试`);
@@ -905,7 +989,10 @@
     $('cfgRetry').value = c.login_retry_count || 3;
     $('cfgWait').value = c.post_login_wait_sec || 45;
     $('cfgNotify').checked = !!c.notify_enabled;
+    syncAllBoolSegs();
     syncThemeSeg();
+    syncAccentDots();
+    syncScaleSeg();
     if (c.preset_id) {
       $('presetCurSub').textContent = `当前预设：${c.preset_id}（可随时搜索切换）`;
     }
@@ -920,20 +1007,23 @@
       btn.className = `btn ${dirty ? 'primary' : 'ghost'} sm`;
     }
     const bar = $('cfgDirtyBar');
-    if (bar) bar.hidden = !(dirty && state.activeTab === 'settings');
+    if (bar) {
+      bar.hidden = !(dirty && state.activeTab === 'settings' && state.settingsSub === 'network');
+    }
   }
 
   function renderSystemSettings() {
     $('autostartRow').hidden = !state.isWindows;
     $('serviceRow').hidden = !state.isWindows;
     $('autostartToggle').checked = !!state.autostart;
+    syncBoolSeg('autostartToggle');
     const svc = state.service || {};
     const tag = $('serviceTag');
     const btn = $('serviceActionBtn');
     tag.textContent = svc.state_text || '未安装';
     tag.className = `tag ${svc.running ? 'ok' : (svc.installed ? 'warn' : '')}`;
     btn.textContent = svc.installed ? '卸载服务' : '安装服务';
-    $('updateSub').textContent = `当前版本 v${state.version} · 仅手动查询 GitHub Releases，不静默下载覆盖`;
+    $('updateSub').textContent = `当前版本 v${state.version} · 仅手动查询 GitHub Releases`;
 
     const lc = $('legacyChips');
     if (state.legacyDirs && state.legacyDirs.length) {
@@ -1120,34 +1210,68 @@
     if (atBottom) pre.scrollTop = pre.scrollHeight;
   }
 
-  // ==================== NAVIGATION & THUMB ====================
-  function positionNavThumb(instant) {
-    const nav = $('mainNav');
-    const thumb = $('navThumb');
-    if (!nav || !thumb) return;
-    const active = nav.querySelector('button.on');
-    if (!active) return;
-    if (instant) thumb.style.transition = 'none';
-    thumb.style.width = `${active.offsetWidth}px`;
-    thumb.style.transform = `translateX(${active.offsetLeft}px)`;
-    if (instant) requestAnimationFrame(() => { thumb.style.transition = ''; });
+  // ==================== NAVIGATION & BREADCRUMB ====================
+  const TAB_TITLES = { status: '状态', accounts: '账号', logs: '日志', settings: '设置' };
+  const SUB_TITLES = { general: '常规', network: '网络与门户', system: '迁移与诊断' };
+
+  function updateCrumb() {
+    const el = $('pageCrumb');
+    if (!el) return;
+    if (state.activeTab === 'settings') {
+      const subName = SUB_TITLES[state.settingsSub] || '常规';
+      el.innerHTML = `<span class="crumb-root">设置</span><span class="crumb-sep">/</span>${esc(subName)}`;
+    } else {
+      el.textContent = TAB_TITLES[state.activeTab] || '状态';
+    }
   }
 
-  function switchTab(tab) {
+  function switchSettingsSub(sub) {
+    const s = ['general', 'network', 'system'].includes(sub) ? sub : 'general';
+    state.settingsSub = s;
+    const nav = $('settingsSubNav');
+    if (nav) {
+      nav.querySelectorAll('button').forEach((b) => {
+        const on = b.dataset.sub === s;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', String(on));
+      });
+    }
+    ['general', 'network', 'system'].forEach((k) => {
+      const sec = $(`set-${k}`);
+      if (sec) sec.hidden = k !== s;
+    });
+    if (s === 'network') ensurePresetsLoaded();
+    updateCrumb();
+    const bar = $('cfgDirtyBar');
+    if (bar) bar.hidden = !(state.cfgDirty && state.activeTab === 'settings' && s === 'network');
+  }
+
+  function switchTab(tab, sub) {
     state.activeTab = tab;
-    $('mainNav').querySelectorAll('button').forEach((b) => {
+    $('mainNav').querySelectorAll('button[data-tab]').forEach((b) => {
       const on = b.dataset.tab === tab;
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', String(on));
     });
+    const setBtn = $('navSettingsBtn');
+    if (setBtn) {
+      const on = tab === 'settings';
+      setBtn.classList.toggle('on', on);
+      setBtn.setAttribute('aria-selected', String(on));
+    }
     ['status', 'accounts', 'settings', 'logs'].forEach((t) => {
       $(`tab-${t}`).hidden = t !== tab;
     });
-    positionNavThumb(false);
+    const subNav = $('settingsSubNav');
+    if (subNav) subNav.hidden = tab !== 'settings';
     if (tab === 'logs') renderLogsTab();
-    if (tab === 'settings') ensurePresetsLoaded();
+    if (tab === 'settings') {
+      switchSettingsSub(sub || state.settingsSub || 'general');
+    } else {
+      updateCrumb();
+    }
     const bar = $('cfgDirtyBar');
-    if (bar) bar.hidden = !(state.cfgDirty && tab === 'settings');
+    if (bar) bar.hidden = !(state.cfgDirty && tab === 'settings' && state.settingsSub === 'network');
     syncTrafficTimer();
   }
 
@@ -1179,10 +1303,78 @@
   }
 
   function bindWindowEvents() {
-    $('mainNav').querySelectorAll('button').forEach((b) => {
+    initBoolSegs();
+
+    const nativeHost = !!(window.ipc && typeof window.ipc.postMessage === 'function');
+    const shell = $('winShell');
+    if (nativeHost) {
+      $('winCtls').hidden = false;
+      $('wPinBtn').hidden = false;
+    } else {
+      shell.classList.add('no-native');
+    }
+
+    // Frameless window drag, double-click maximize & 8-way resize
+    document.querySelectorAll('.win-drag').forEach((bar) => {
+      bar.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || !nativeHost) return;
+        if (e.target.closest('button, input, select, a, .sub-seg')) return;
+        postHost('win-drag');
+      });
+      bar.addEventListener('dblclick', (e) => {
+        if (!nativeHost) return;
+        if (e.target.closest('button, input, select, a, .sub-seg')) return;
+        postHost('win-maximize');
+      });
+    });
+    document.querySelectorAll('.rz[data-resize]').forEach((el) => {
+      el.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || !nativeHost) return;
+        e.preventDefault();
+        postHost(`win-resize:${el.dataset.resize}`);
+      });
+    });
+    $('wMinBtn')?.addEventListener('click', () => postHost('win-minimize'));
+    $('wMaxBtn')?.addEventListener('click', () => postHost('win-maximize'));
+    $('wCloseBtn')?.addEventListener('click', () => postHost('close'));
+    $('wPinBtn')?.addEventListener('click', () => postHost('win-pin'));
+
+    window.__cnWinState = (ws) => {
+      if (!ws) return;
+      const max = !!ws.maximized;
+      shell.classList.toggle('maximized', max);
+      const maxIcon = $('wMaxIcon');
+      if (maxIcon) {
+        maxIcon.innerHTML = max
+          ? '<path d="M3.5 4.2V2.6a.6.6 0 0 1 .6-.6h5.3a.6.6 0 0 1 .6.6v5.3a.6.6 0 0 1-.6.6H7.8M2.6 4.2h5.2a.6.6 0 0 1 .6.6v5.2a.6.6 0 0 1-.6.6H2.6a.6.6 0 0 1-.6-.6V4.8a.6.6 0 0 1 .6-.6Z" fill="none" stroke="currentColor" stroke-width="1.1"/>'
+          : '<rect x="2" y="2" width="8" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.15"/>';
+      }
+      const pinBtn = $('wPinBtn');
+      if (pinBtn) {
+        pinBtn.classList.toggle('pinned', !!ws.pinned);
+        pinBtn.setAttribute('aria-pressed', String(!!ws.pinned));
+      }
+    };
+
+    // Collapsible left sidebar
+    const setSideCollapsed = (c) => {
+      shell.classList.toggle('side-collapsed', c);
+      try { localStorage.setItem('cn_side_collapsed', c ? '1' : '0'); } catch (_) {}
+    };
+    try {
+      if (localStorage.getItem('cn_side_collapsed') === '1') shell.classList.add('side-collapsed');
+    } catch (_) {}
+    $('sideCollapseBtn')?.addEventListener('click', () => setSideCollapsed(true));
+    $('sideExpandBtn')?.addEventListener('click', () => setSideCollapsed(false));
+
+    $('mainNav').querySelectorAll('button[data-tab]').forEach((b) => {
       b.addEventListener('click', () => switchTab(b.dataset.tab));
     });
-    window.addEventListener('resize', () => positionNavThumb(true));
+    $('navSettingsBtn')?.addEventListener('click', () => switchTab('settings'));
+    $('sideStatusBtn')?.addEventListener('click', () => switchTab('status'));
+    $('settingsSubNav')?.querySelectorAll('button[data-sub]').forEach((b) => {
+      b.addEventListener('click', () => switchSettingsSub(b.dataset.sub));
+    });
 
     $('wRefreshBtn').addEventListener('click', async () => {
       const btn = $('wRefreshBtn');
@@ -1221,11 +1413,11 @@
       $('sTrafficFold').classList.toggle('open', state.sparkOpen);
       if (state.sparkOpen) renderStatusTraffic();
     });
-    $('sPortalRow').addEventListener('click', () => switchTab('settings'));
+    $('sPortalRow').addEventListener('click', () => switchTab('settings', 'network'));
 
     $('ssRefreshBtn').addEventListener('click', () => refreshSelfService());
     $('ssGoSettingsBtn').addEventListener('click', () => {
-      switchTab('settings');
+      switchTab('settings', 'network');
       setTimeout(() => $('cfgSelfUrl').focus(), 100);
     });
     const submitCap = () => {
@@ -1297,10 +1489,24 @@
     ['cfgHost', 'cfgScheme', 'cfgPort', 'cfgProtocol', 'cfgHttpMethod', 'cfgPrefix',
       'cfgInsecureTls', 'cfgSelfUrl', 'cfgLoginMethod', 'cfgTerminalType', 'cfgJsVersion',
       'cfgSendIpm', 'cfgAcIp', 'cfgAcName', 'cfgUserIp', 'cfgUserMac',
-      'cfgInterval', 'cfgRetry', 'cfgWait', 'cfgNotify'].forEach((id) => {
+      'cfgInterval', 'cfgRetry', 'cfgWait'].forEach((id) => {
       $(id).addEventListener('change', () => setCfgDirty(true));
       if ($(id).tagName === 'INPUT' && $(id).type !== 'checkbox') {
         $(id).addEventListener('input', () => setCfgDirty(true));
+      }
+    });
+
+    // Instant-apply desktop notification toggle in Settings / General
+    $('cfgNotify').addEventListener('change', async () => {
+      const want = $('cfgNotify').checked;
+      try {
+        const res = await api('/api/config', { method: 'POST', body: { notify_enabled: want } });
+        state.config = res.config;
+        toast(want ? '已开启状态变化通知' : '已关闭状态变化通知');
+      } catch (e) {
+        $('cfgNotify').checked = !want;
+        syncBoolSeg('cfgNotify');
+        toast(e.message, 3200);
       }
     });
 
@@ -1341,14 +1547,39 @@
       finally { btn.disabled = false; }
     });
 
-    $('themeSeg').querySelectorAll('button').forEach((b) => {
-      b.addEventListener('click', async () => {
-        const t = b.dataset.themeOpt;
-        applyTheme(t);
+    // Serialize rapid instant-apply preference patches (theme / accent / scale) so SSE never races.
+    let prefQueue = Promise.resolve();
+    const enqueuePrefPatch = (patch) => {
+      prefQueue = prefQueue.then(async () => {
         try {
-          const res = await api('/api/config', { method: 'POST', body: { ui_theme: t } });
+          const res = await api('/api/config', { method: 'POST', body: patch });
           state.config = res.config;
         } catch (e) { toast(e.message); }
+      });
+      return prefQueue;
+    };
+
+    $('themeSeg').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        const t = b.dataset.themeOpt;
+        applyTheme(t);
+        enqueuePrefPatch({ ui_theme: t });
+      });
+    });
+
+    $('accentDots').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        const a = b.dataset.accentOpt;
+        applyAccent(a);
+        enqueuePrefPatch({ ui_accent: a });
+      });
+    });
+
+    $('scaleSeg').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        const s = Number(b.dataset.scaleOpt) || 100;
+        applyScale(s);
+        enqueuePrefPatch({ ui_font_scale: s });
       });
     });
 
@@ -1358,6 +1589,7 @@
       if (!res) return;
       state.autostart = !!res.enabled;
       $('autostartToggle').checked = state.autostart;
+      syncBoolSeg('autostartToggle');
       if (res.silent) return;
       if (res.ok) {
         toast(state.autostart ? '已开启开机自启' : '已关闭开机自启');
@@ -1376,9 +1608,11 @@
         const res = await api('/api/autostart', { method: 'POST', body: { enabled: want } });
         state.autostart = !!res.enabled;
         $('autostartToggle').checked = state.autostart;
+        syncBoolSeg('autostartToggle');
         toast(state.autostart ? '已开启开机自启' : '已关闭开机自启');
       } catch (e) {
         $('autostartToggle').checked = !want;
+        syncBoolSeg('autostartToggle');
         toast(e.message, 3200);
       }
     });
@@ -1403,7 +1637,7 @@
 
     window.__cnNotifyResult = (res) => {
       const btn = $('notifyTestBtn');
-      if (btn) { btn.disabled = false; btn.textContent = '测试通知'; }
+      if (btn) { btn.disabled = false; btn.textContent = '测试…'; }
       if (res && res.ok) {
         toast('已发送测试通知');
       } else {
@@ -1423,7 +1657,7 @@
         await api('/api/notify/test', { method: 'POST', body: {} });
         toast('已发送测试通知');
       } catch (e) { toast(e.message, 3800); }
-      finally { btn.disabled = false; btn.textContent = '测试通知'; }
+      finally { btn.disabled = false; btn.textContent = '测试…'; }
     });
 
     async function handleMigrateResponse(res) {
@@ -1513,7 +1747,7 @@
           <span class="ip-title">外网：${d.online ? '已连通' : '未连通'} · 门户：${d.portal_ok ? '可达' : '不可达'}</span>
         </div><ul>${lines.map((l) => `<li class="mono">${esc(l)}</li>`).join('')}</ul>`;
       } catch (e) { toast(e.message); }
-      finally { btn.disabled = false; btn.textContent = '网络诊断'; }
+      finally { btn.disabled = false; btn.textContent = '运行诊断'; }
     });
     $('diagExportBtn').addEventListener('click', exportDiag);
 
@@ -1599,6 +1833,8 @@
       } else {
         applyTheme(theme);
       }
+      if (state.config?.ui_accent) applyAccent(state.config.ui_accent);
+      if (state.config?.ui_font_scale) applyScale(state.config.ui_font_scale);
 
       if (IS_PANEL) {
         renderPanel();
@@ -1614,7 +1850,7 @@
         if (state.mode === 'service') {
           postHost('autostart-query');
         }
-        positionNavThumb(true);
+        updateCrumb();
       }
       signalReady();
     } catch (e) {
