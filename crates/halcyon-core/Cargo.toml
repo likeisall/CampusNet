@@ -1,13 +1,13 @@
 [package]
-name = "campusnet-core"
+name = "halcyon-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Cross-platform headless core for CampusNet campus network auto-login"
+description = "Cross-platform headless core for Halcyon campus network auto-login"
 
 [features]
 default = []
-# Enabled automatically on non-Windows targets by the `campusnet` binary crate.
+# Enabled automatically on non-Windows targets by the `halcyon` binary crate.
 unix-rustls = ["dep:rustls", "ureq/tls"]
 
 [dependencies]

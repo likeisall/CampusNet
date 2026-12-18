@@ -1,17 +1,21 @@
 use std::ptr;
 
 use base64::Engine;
-use campusnet_core::accounts::{PasswordProtector, DPAPI_MACHINE_PREFIX, DPAPI_USER_PREFIX};
+use halcyon_core::accounts::{PasswordProtector, DPAPI_MACHINE_PREFIX, DPAPI_USER_PREFIX};
 use windows_sys::Win32::Foundation::LocalFree;
 use windows_sys::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_LOCAL_MACHINE, CRYPTPROTECT_UI_FORBIDDEN,
     CRYPT_INTEGER_BLOB,
 };
 
-/// Exact entropy matching `CampusNet-WinUI` v2.2.2 `PasswordProtector.cs` for 100% seamless decryption.
-const USER_ENTROPY: &[u8] = b"CampusNet-WinUI-DPAPI-v1";
-/// Separate entropy for Windows Service (`LOCAL_MACHINE`) credentials in `service-accounts.txt`.
-const MACHINE_ENTROPY: &[u8] = b"CampusNet-Service-DPAPI-v1";
+/// Primary DPAPI entropy for Halcyon current-user accounts (`accounts.txt`).
+const USER_ENTROPY: &[u8] = b"Halcyon-DPAPI-v1";
+/// Legacy entropy matching `CampusNet-WinUI` v2.2.2 `PasswordProtector.cs` for seamless migration.
+const LEGACY_USER_ENTROPY: &[u8] = b"CampusNet-WinUI-DPAPI-v1";
+/// Primary DPAPI entropy for Windows Service (`LOCAL_MACHINE`) credentials in `service-accounts.txt`.
+const MACHINE_ENTROPY: &[u8] = b"Halcyon-Service-DPAPI-v1";
+/// Legacy service entropy for seamless decryption during v3 rename upgrades.
+const LEGACY_MACHINE_ENTROPY: &[u8] = b"CampusNet-Service-DPAPI-v1";
 
 pub struct DpapiProtector {
     machine_scope: bool,
@@ -42,6 +46,14 @@ impl DpapiProtector {
         }
     }
 
+    fn legacy_entropy(&self) -> &'static [u8] {
+        if self.machine_scope {
+            LEGACY_MACHINE_ENTROPY
+        } else {
+            LEGACY_USER_ENTROPY
+        }
+    }
+
     fn flags(&self) -> u32 {
         if self.machine_scope {
             CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE
@@ -64,7 +76,7 @@ impl PasswordProtector for DpapiProtector {
         }
         let mut input = plain.as_bytes().to_vec();
         let mut entropy = self.entropy().to_vec();
-        let descr: Vec<u16> = "CampusNet Account Password\0".encode_utf16().collect();
+        let descr: Vec<u16> = "Halcyon Account Password\0".encode_utf16().collect();
 
         let in_blob = CRYPT_INTEGER_BLOB {
             cbData: input.len() as u32,
@@ -113,47 +125,57 @@ impl PasswordProtector for DpapiProtector {
         if trimmed.len() < pref.len() || !trimmed[..pref.len()].eq_ignore_ascii_case(pref) {
             return None;
         }
-        let mut cipher = base64::engine::general_purpose::STANDARD
+        let cipher = base64::engine::general_purpose::STANDARD
             .decode(&trimmed[pref.len()..])
             .ok()?;
-        let mut entropy = self.entropy().to_vec();
-        let in_blob = CRYPT_INTEGER_BLOB {
-            cbData: cipher.len() as u32,
-            pbData: cipher.as_mut_ptr(),
-        };
-        let entropy_blob = CRYPT_INTEGER_BLOB {
-            cbData: entropy.len() as u32,
-            pbData: entropy.as_mut_ptr(),
-        };
-        let mut out_blob = CRYPT_INTEGER_BLOB {
-            cbData: 0,
-            pbData: ptr::null_mut(),
-        };
-
-        let ok = unsafe {
-            CryptUnprotectData(
-                &in_blob,
-                ptr::null_mut(),
-                &entropy_blob,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                self.flags(),
-                &mut out_blob,
-            )
-        };
-        if ok == 0 {
-            return None;
+        for ent in [self.entropy(), self.legacy_entropy()] {
+            if let Some(plain) = unprotect_with_entropy(&cipher, ent, self.flags()) {
+                return Some(plain);
+            }
         }
-        let mut plain_bytes = if out_blob.cbData > 0 && !out_blob.pbData.is_null() {
-            unsafe { std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize) }.to_vec()
-        } else {
-            Vec::new()
-        };
-        free_local_blob(&mut out_blob);
-        let res = String::from_utf8(plain_bytes.clone()).ok();
-        zero_slice(&mut plain_bytes);
-        res
+        None
     }
+}
+
+fn unprotect_with_entropy(cipher_src: &[u8], entropy_src: &[u8], flags: u32) -> Option<String> {
+    let mut cipher = cipher_src.to_vec();
+    let mut entropy = entropy_src.to_vec();
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: cipher.len() as u32,
+        pbData: cipher.as_mut_ptr(),
+    };
+    let entropy_blob = CRYPT_INTEGER_BLOB {
+        cbData: entropy.len() as u32,
+        pbData: entropy.as_mut_ptr(),
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB {
+        cbData: 0,
+        pbData: ptr::null_mut(),
+    };
+
+    let ok = unsafe {
+        CryptUnprotectData(
+            &in_blob,
+            ptr::null_mut(),
+            &entropy_blob,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            flags,
+            &mut out_blob,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    let mut plain_bytes = if out_blob.cbData > 0 && !out_blob.pbData.is_null() {
+        unsafe { std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize) }.to_vec()
+    } else {
+        Vec::new()
+    };
+    free_local_blob(&mut out_blob);
+    let res = String::from_utf8(plain_bytes.clone()).ok();
+    zero_slice(&mut plain_bytes);
+    res
 }
 
 fn zero_slice(buf: &mut [u8]) {
@@ -220,6 +242,34 @@ mod tests {
             }
             Err(e) => panic!("machine DPAPI protect failed: {e}"),
         }
+
+        // Legacy CampusNet-WinUI v2.2.2 entropy must still decrypt seamlessly under user scope.
+        let mut legacy_in = sample.as_bytes().to_vec();
+        let mut legacy_ent = LEGACY_USER_ENTROPY.to_vec();
+        let mut legacy_out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: ptr::null_mut() };
+        let ok = unsafe {
+            CryptProtectData(
+                &CRYPT_INTEGER_BLOB { cbData: legacy_in.len() as u32, pbData: legacy_in.as_mut_ptr() },
+                ptr::null(),
+                &CRYPT_INTEGER_BLOB { cbData: legacy_ent.len() as u32, pbData: legacy_ent.as_mut_ptr() },
+                ptr::null_mut(),
+                ptr::null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut legacy_out,
+            )
+        };
+        assert_ne!(ok, 0);
+        let legacy_cipher = unsafe {
+            std::slice::from_raw_parts(legacy_out.pbData, legacy_out.cbData as usize)
+        }.to_vec();
+        free_local_blob(&mut legacy_out);
+        let legacy_stored = format!(
+            "{}{}",
+            DPAPI_USER_PREFIX,
+            base64::engine::general_purpose::STANDARD.encode(legacy_cipher)
+        );
+        assert_eq!(user.unprotect(&legacy_stored).as_deref(), Some(sample));
+        assert_eq!(machine.unprotect(&legacy_stored), None);
 
         // Corrupted payload must safely return None.
         assert_eq!(user.unprotect("dpapi:not-valid-base64!!!"), None);

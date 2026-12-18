@@ -1,24 +1,24 @@
 [package]
-name = "campusnet"
+name = "halcyon"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "CampusNet lightweight campus network auto-login client, daemon, and CLI"
+description = "Halcyon lightweight campus network auto-login client, daemon, and CLI"
 
 [[bin]]
-name = "campusnet"
+name = "halcyon"
 path = "src/main.rs"
 
 [dependencies]
 base64 = "0.22"
-campusnet-core = { path = "../campusnet-core" }
+halcyon-core = { path = "../halcyon-core" }
 getrandom = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
 
 [target.'cfg(not(windows))'.dependencies]
-campusnet-core = { path = "../campusnet-core", features = ["unix-rustls"] }
+halcyon-core = { path = "../halcyon-core", features = ["unix-rustls"] }
 
 [target.'cfg(windows)'.dependencies]
 tao = "0.31"

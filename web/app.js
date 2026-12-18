@@ -1565,7 +1565,7 @@
       const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `campusnet-logs.txt`;
+      a.download = `halcyon-logs.txt`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });

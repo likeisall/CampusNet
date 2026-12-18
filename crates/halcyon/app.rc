@@ -10,12 +10,12 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName",      "CampusNet"
-      VALUE "FileDescription",  "CampusNet Campus Network Auto-Login"
+      VALUE "CompanyName",      "Halcyon"
+      VALUE "FileDescription",  "Halcyon Campus Network Auto-Login"
       VALUE "FileVersion",      "3.0.0"
-      VALUE "InternalName",     "CampusNet"
-      VALUE "OriginalFilename", "CampusNet.exe"
-      VALUE "ProductName",      "CampusNet"
+      VALUE "InternalName",     "Halcyon"
+      VALUE "OriginalFilename", "Halcyon.exe"
+      VALUE "ProductName",      "Halcyon"
       VALUE "ProductVersion",   "3.0.0"
     END
   END

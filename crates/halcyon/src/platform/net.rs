@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::net::Ipv4Addr;
 use std::ptr;
 
-use campusnet_core::netaddr::{LocalIface, NetInfoProvider};
-use campusnet_core::traffic::{is_virtual_adapter, CounterReader, CounterSample};
+use halcyon_core::netaddr::{LocalIface, NetInfoProvider};
+use halcyon_core::traffic::{is_virtual_adapter, CounterReader, CounterSample};
 use windows_sys::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetAdaptersAddresses, GetIfTable2, GAA_FLAG_INCLUDE_GATEWAYS,

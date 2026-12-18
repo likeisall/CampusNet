@@ -7,6 +7,8 @@
 *.zip
 *.tmp
 *.bak
+__pycache__/
+*.pyc
 
 # Runtime user data (NEVER commit!)
 config.json

@@ -10,28 +10,28 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use campusnet_core::accounts::{Account, AccountInput, AccountStore, PasswordProtector, PlaintextProtector};
-use campusnet_core::config::{
+use halcyon_core::accounts::{Account, AccountInput, AccountStore, PasswordProtector, PlaintextProtector};
+use halcyon_core::config::{
     normalize_self_service_url, sanitize_host, Config, ConfigPatch, PROTO_ACSETTING, PROTO_DRCOM,
     PROTO_EPORTAL, PROTO_EPORTAL_LEGACY,
 };
-use campusnet_core::diag::build_bundle;
-use campusnet_core::engine::{DiagResult, LoginEngine, NoopNotifier};
-use campusnet_core::ipc::{EventBus, HttpRequest, HttpResponse, IpcClient, IpcInfo, IpcServer, RequestHandler};
-use campusnet_core::logging::Logger;
-use campusnet_core::migrate::migrate_from_dir;
-use campusnet_core::netaddr::{DefaultNetInfo, NetAddrResolver};
-use campusnet_core::portal::discovery::{discover, DiscoveryOptions};
-use campusnet_core::portal::{
+use halcyon_core::diag::build_bundle;
+use halcyon_core::engine::{DiagResult, LoginEngine, NoopNotifier};
+use halcyon_core::ipc::{EventBus, HttpRequest, HttpResponse, IpcClient, IpcInfo, IpcServer, RequestHandler};
+use halcyon_core::logging::Logger;
+use halcyon_core::migrate::migrate_from_dir;
+use halcyon_core::netaddr::{DefaultNetInfo, NetAddrResolver};
+use halcyon_core::portal::discovery::{discover, DiscoveryOptions};
+use halcyon_core::portal::{
     classify, create_adapter, parse_legacy_response, Adapter, DrComAdapter, FailureKind,
     LoginRequest, PortalResult,
 };
-use campusnet_core::presets;
-use campusnet_core::probe::Prober;
-use campusnet_core::selfservice::{is_captcha_visible, resolve_url, SelfServiceClient};
-use campusnet_core::traffic::{is_virtual_adapter, CounterReader, CounterSample, TrafficMonitor};
-use campusnet_core::update::is_newer;
-use campusnet_core::util::{ipv4_to_hex, random_hex};
+use halcyon_core::presets;
+use halcyon_core::probe::Prober;
+use halcyon_core::selfservice::{is_captcha_visible, resolve_url, SelfServiceClient};
+use halcyon_core::traffic::{is_virtual_adapter, CounterReader, CounterSample, TrafficMonitor};
+use halcyon_core::update::is_newer;
+use halcyon_core::util::{ipv4_to_hex, random_hex};
 
 fn temp_dir(tag: &str) -> PathBuf {
     let base = std::env::temp_dir().join(format!("cn_test_{tag}_{}", random_hex(6)));

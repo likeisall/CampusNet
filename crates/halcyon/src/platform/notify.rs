@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use base64::Engine;
-use campusnet_core::engine::Notifier;
-use campusnet_core::logging::Logger;
+use halcyon_core::engine::Notifier;
+use halcyon_core::logging::Logger;
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE,
     REG_OPTION_NON_VOLATILE, REG_SZ,
@@ -18,9 +18,9 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 use crate::assets::icons;
 use crate::platform::security::to_wide;
 
-const APP_ID_CAMPUSNET: &str = "CampusNet.Desktop";
+const APP_ID_HALCYON: &str = "Halcyon.Desktop";
 const APP_ID_51: &str = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
-const AUMID_SUBKEY: &str = r"Software\Classes\AppUserModelId\CampusNet.Desktop";
+const AUMID_SUBKEY: &str = r"Software\Classes\AppUserModelId\Halcyon.Desktop";
 
 pub fn extract_badges(data_dir: &Path) -> PathBuf {
     let dir = data_dir.join("icons");
@@ -39,8 +39,8 @@ pub fn extract_badges(data_dir: &Path) -> PathBuf {
     dir
 }
 
-/// Registers a per-user `HKCU\Software\Classes\AppUserModelId\CampusNet.Desktop` entry so
-/// Windows 10/11 Toast notifications show "CampusNet" instead of "Windows PowerShell".
+/// Registers a per-user `HKCU\Software\Classes\AppUserModelId\Halcyon.Desktop` entry so
+/// Windows 10/11 Toast notifications show "Halcyon" instead of "Windows PowerShell".
 fn ensure_aumid_registered(icon_dir: &Path) {
     unsafe {
         let mut hkey: HKEY = ptr::null_mut();
@@ -71,7 +71,7 @@ fn ensure_aumid_registered(icon_dir: &Path) {
                 (wv.len() * 2) as u32,
             );
         };
-        set_sz("DisplayName", "CampusNet");
+        set_sz("DisplayName", "Halcyon");
         set_sz("IconBackgroundColor", "00000000");
         let icon_file = icon_dir.join("blue.png");
         if icon_file.is_file() {
@@ -171,7 +171,7 @@ foreach($l in [regex]::Split($b,'\\r?\\n')){{if($l.Trim()){{$x+='<text>'+[Securi
 $x+='</binding></visual></toast>';\
 $d=New-Object Windows.Data.Xml.Dom.XmlDocument;$d.LoadXml($x);\
 $n=New-Object Windows.UI.Notifications.ToastNotification $d;\
-try{{[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{APP_ID_CAMPUSNET}').Show($n)}}catch{{\
+try{{[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{APP_ID_HALCYON}').Show($n)}}catch{{\
 try{{[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{APP_ID_51}').Show($n)}}catch{{\
 [Console]::Error.WriteLine($_.Exception.Message);exit 1}}}}"
     );

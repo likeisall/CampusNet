@@ -4,7 +4,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use campusnet_core::engine::EngineStatus;
+use halcyon_core::engine::EngineStatus;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -215,22 +215,22 @@ fn format_tooltip(st: &EngineStatus) -> String {
     match st.state.as_str() {
         "online" => {
             if st.ip.is_empty() {
-                format!("CampusNet · 在线（{}）", st.account_text)
+                format!("Halcyon · 在线（{}）", st.account_text)
             } else {
-                format!("CampusNet · 在线（{}）{}", st.account_text, st.ip)
+                format!("Halcyon · 在线（{}）{}", st.account_text, st.ip)
             }
         }
-        "reconnecting" => format!("CampusNet · 正在重连（{}）", st.account_text),
-        "paused" => "CampusNet · 已手动下线".to_string(),
+        "reconnecting" => format!("Halcyon · 正在重连（{}）", st.account_text),
+        "paused" => "Halcyon · 已手动下线".to_string(),
         "failed" => {
             if st.cooldown_sec > 0 {
-                format!("CampusNet · 登录失败（{} 秒后重试）", st.cooldown_sec)
+                format!("Halcyon · 登录失败（{} 秒后重试）", st.cooldown_sec)
             } else {
-                "CampusNet · 登录失败".to_string()
+                "Halcyon · 登录失败".to_string()
             }
         }
-        "nocampus" => "CampusNet · 不在校园网".to_string(),
-        _ => "CampusNet · 启动中…".to_string(),
+        "nocampus" => "Halcyon · 不在校园网".to_string(),
+        _ => "Halcyon · 启动中…".to_string(),
     }
 }
 

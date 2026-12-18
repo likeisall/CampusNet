@@ -10,7 +10,7 @@ use windows_sys::Win32::System::Registry::{
 use super::security::{read_hkcu_string, to_wide};
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const VALUE_NAME: &str = "CampusNet";
+const VALUE_NAME: &str = "Halcyon";
 
 pub fn is_installed(exe: &Path) -> bool {
     let norm = normalize_path(exe);
@@ -132,7 +132,7 @@ fn startup_cmd_path() -> Option<PathBuf> {
             .join("Start Menu")
             .join("Programs")
             .join("Startup")
-            .join("CampusNet-AutoLogin.cmd"),
+            .join("Halcyon-AutoLogin.cmd"),
     )
 }
 

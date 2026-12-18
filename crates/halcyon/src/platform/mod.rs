@@ -21,11 +21,11 @@ mod unix;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use campusnet_core::accounts::{PasswordProtector, RestrictFn};
-use campusnet_core::engine::Notifier;
-use campusnet_core::logging::Logger;
-use campusnet_core::netaddr::NetInfoProvider;
-use campusnet_core::traffic::CounterReader;
+use halcyon_core::accounts::{PasswordProtector, RestrictFn};
+use halcyon_core::engine::Notifier;
+use halcyon_core::logging::Logger;
+use halcyon_core::netaddr::NetInfoProvider;
+use halcyon_core::traffic::CounterReader;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -65,7 +65,7 @@ pub fn user_password_protector() -> Arc<dyn PasswordProtector> {
     }
     #[cfg(not(windows))]
     {
-        Arc::new(campusnet_core::accounts::PlaintextProtector)
+        Arc::new(halcyon_core::accounts::PlaintextProtector)
     }
 }
 
@@ -76,7 +76,7 @@ pub fn service_password_protector() -> Arc<dyn PasswordProtector> {
     }
     #[cfg(not(windows))]
     {
-        Arc::new(campusnet_core::accounts::PlaintextProtector)
+        Arc::new(halcyon_core::accounts::PlaintextProtector)
     }
 }
 
@@ -136,7 +136,7 @@ pub fn net_info_provider() -> Arc<dyn NetInfoProvider> {
     }
     #[cfg(not(windows))]
     {
-        Arc::new(campusnet_core::netaddr::DefaultNetInfo)
+        Arc::new(halcyon_core::netaddr::DefaultNetInfo)
     }
 }
 
@@ -155,7 +155,7 @@ pub struct NotifyHandle {
     #[cfg(windows)]
     inner: Arc<notify::WinNotifier>,
     #[cfg(not(windows))]
-    inner: Arc<campusnet_core::engine::NoopNotifier>,
+    inner: Arc<halcyon_core::engine::NoopNotifier>,
 }
 
 impl NotifyHandle {
@@ -194,7 +194,7 @@ pub fn create_notifier(log: Arc<Logger>, data_dir: &Path, enabled: bool) -> Noti
     {
         let _ = (log, data_dir, enabled);
         NotifyHandle {
-            inner: Arc::new(campusnet_core::engine::NoopNotifier),
+            inner: Arc::new(halcyon_core::engine::NoopNotifier),
         }
     }
 }
@@ -272,13 +272,13 @@ pub fn detect_legacy_dirs(current_data_dir: &Path) -> Vec<String> {
     let cur_canon = std::fs::canonicalize(current_data_dir).ok();
 
     if let Some(parent) = current_data_dir.parent() {
-        for name in ["CampusNet-WinUI", "CampusNet", "CampusNet-v2", "CampusNet-go"] {
+        for name in ["CampusNet-WinUI", "CampusNet-v3", "CampusNet", "CampusNet-v2", "CampusNet-go"] {
             cands.push(parent.join(name));
         }
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent().and_then(|p| p.parent()) {
-            for name in ["CampusNet-WinUI", "CampusNet", "CampusNet-v2"] {
+            for name in ["CampusNet-WinUI", "CampusNet-v3", "CampusNet", "CampusNet-v2"] {
                 cands.push(parent.join(name));
             }
         }

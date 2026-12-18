@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/campusnet-core",
-    "crates/campusnet",
+    "crates/halcyon-core",
+    "crates/halcyon",
 ]
 
 [workspace.package]

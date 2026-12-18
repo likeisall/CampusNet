@@ -8,8 +8,8 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use campusnet_core::accounts::{AccountInput, AccountStore};
-use campusnet_core::util::{atomic_write, constant_time_eq, random_hex};
+use halcyon_core::accounts::{AccountInput, AccountStore};
+use halcyon_core::util::{atomic_write, constant_time_eq, random_hex};
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE,
     HANDLE, INVALID_HANDLE_VALUE,
@@ -47,9 +47,9 @@ use super::security::{
 };
 use super::ServiceStatus;
 
-pub const SERVICE_NAME: &str = "CampusNetService";
-const SERVICE_DISPLAY: &str = "CampusNet Campus Network Service";
-const SERVICE_DESC: &str = "CampusNet 校园网自动登录与断网守护服务（支持开机登录前联网）";
+pub const SERVICE_NAME: &str = "HalcyonService";
+const SERVICE_DISPLAY: &str = "Halcyon Campus Network Service";
+const SERVICE_DESC: &str = "Halcyon 校园网自动登录与断网守护服务（支持开机登录前联网）";
 pub const SERVICE_ACCOUNTS_FILE: &str = "service-accounts.txt";
 pub const SERVICE_OWNER_SID_FILE: &str = "service-owner.sid";
 
@@ -115,7 +115,7 @@ pub fn install_elevated(
         return install_worker_apply(exe_path, data_dir, plaintext_payload, &owner_sid);
     }
 
-    let pipe_short = format!("CampusNet-Elev-{}", random_hex(12));
+    let pipe_short = format!("Halcyon-Elev-{}", random_hex(12));
     let pipe_path = format!(r"\\.\pipe\{pipe_short}");
     let nonce = random_hex(24);
 

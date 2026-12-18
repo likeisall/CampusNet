@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use crate::util::build_http_agent;
 
-pub const RELEASES_API: &str = "https://api.github.com/repos/likeisall/CampusNet/releases/latest";
-pub const RELEASES_PAGE: &str = "https://github.com/likeisall/CampusNet/releases";
+pub const RELEASES_API: &str = "https://api.github.com/repos/likeisall/Halcyon/releases/latest";
+pub const RELEASES_PAGE: &str = "https://github.com/likeisall/Halcyon/releases";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateCheckResult {

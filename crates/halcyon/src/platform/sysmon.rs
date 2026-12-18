@@ -112,7 +112,7 @@ pub fn start_network_and_power_watcher<F: Fn(String) + Send + 'static>(on_event:
 
     // Hidden top-level window to receive WM_POWERBROADCAST (HWND_MESSAGE does not receive broadcasts).
     let _ = thread::Builder::new().name("power-watch".into()).spawn(|| unsafe {
-        let class_name = to_wide("CampusNetPowerWatch");
+        let class_name = to_wide("HalcyonPowerWatch");
         let hinst = GetModuleHandleW(ptr::null());
         let wc = WNDCLASSW {
             lpfnWndProc: Some(power_wnd_proc),

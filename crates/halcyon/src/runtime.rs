@@ -5,26 +5,26 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use campusnet_core::accounts::{default_carrier_options, AccountInput, AccountStore, PlaintextProtector};
-use campusnet_core::config::{Config, ConfigPatch};
-use campusnet_core::diag;
-use campusnet_core::engine::{DiagResult, LoginEngine, Notifier};
+use halcyon_core::accounts::{default_carrier_options, AccountInput, AccountStore, PlaintextProtector};
+use halcyon_core::config::{Config, ConfigPatch};
+use halcyon_core::diag;
+use halcyon_core::engine::{DiagResult, LoginEngine, Notifier};
 #[cfg(windows)]
-use campusnet_core::engine::EngineStatus;
-use campusnet_core::ipc::{
+use halcyon_core::engine::EngineStatus;
+use halcyon_core::ipc::{
     EventBus, HttpRequest, HttpResponse, IpcClient, IpcInfo, IpcServer, RequestHandler,
 };
-use campusnet_core::logging::Logger;
-use campusnet_core::migrate;
-use campusnet_core::netaddr::{NetAddrResolver, NetInfoProvider};
-use campusnet_core::portal::discovery::{self, DiscoveryOptions, DiscoveryResult};
-use campusnet_core::portal::{create_adapter, default_portal_agent, PortalSessionInfo};
-use campusnet_core::presets;
-use campusnet_core::selfservice::{SelfServiceClient, SelfServiceFetchResult};
-use campusnet_core::traffic::TrafficMonitor;
-use campusnet_core::update::{self, UpdateCheckResult};
-use campusnet_core::util::{atomic_write, format_local_datetime, now_unix_secs};
-use campusnet_core::VERSION;
+use halcyon_core::logging::Logger;
+use halcyon_core::migrate;
+use halcyon_core::netaddr::{NetAddrResolver, NetInfoProvider};
+use halcyon_core::portal::discovery::{self, DiscoveryOptions, DiscoveryResult};
+use halcyon_core::portal::{create_adapter, default_portal_agent, PortalSessionInfo};
+use halcyon_core::presets;
+use halcyon_core::selfservice::{SelfServiceClient, SelfServiceFetchResult};
+use halcyon_core::traffic::TrafficMonitor;
+use halcyon_core::update::{self, UpdateCheckResult};
+use halcyon_core::util::{atomic_write, format_local_datetime, now_unix_secs};
+use halcyon_core::VERSION;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -52,7 +52,9 @@ pub fn resolve_data_dir(explicit: Option<&Path>) -> PathBuf {
     if let Some(p) = explicit {
         return p.to_path_buf();
     }
-    if let Some(env_dir) = std::env::var_os("CAMPUSNET_DATA_DIR") {
+    if let Some(env_dir) = std::env::var_os("HALCYON_DATA_DIR")
+        .or_else(|| std::env::var_os("CAMPUSNET_DATA_DIR"))
+    {
         let p = PathBuf::from(env_dir);
         if !p.as_os_str().is_empty() {
             return p;
@@ -67,11 +69,12 @@ pub fn resolve_data_dir(explicit: Option<&Path>) -> PathBuf {
 }
 
 pub fn current_exe_path() -> PathBuf {
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("CampusNet.exe"))
+    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("Halcyon.exe"))
 }
 
 fn env_status_port() -> u16 {
-    std::env::var("CAMPUSNET_STATUS_PORT")
+    std::env::var("HALCYON_STATUS_PORT")
+        .or_else(|_| std::env::var("CAMPUSNET_STATUS_PORT"))
         .ok()
         .and_then(|s| s.trim().parse::<u16>().ok())
         .filter(|&p| p > 0)
@@ -218,7 +221,7 @@ impl UiChildManager {
         let mut g = self.slots.lock().unwrap();
         if let Some(_pid) = g.ui_pid {
             drop(g);
-            if focus_window_by_title("CampusNet") {
+            if focus_window_by_title("Halcyon") {
                 return;
             }
             g = self.slots.lock().unwrap();
@@ -381,7 +384,7 @@ impl DaemonNotifier {
 
 /// Reads and decrypts legacy `from_dir/accounts.txt` in the current logged-in user session
 /// (read-only; never mutates `from_dir` and never writes plaintext to disk) so that
-/// `CampusNetService` (LocalSystem) can re-encrypt them into `service-accounts.txt`.
+/// `HalcyonService` (LocalSystem) can re-encrypt them into `service-accounts.txt`.
 pub fn prepare_user_migrate_accounts(
     from_dir: &Path,
 ) -> (Option<Vec<AccountInput>>, Option<String>) {
@@ -1082,7 +1085,7 @@ impl RequestHandler for ApiHandler {
                     match platform::service::install_elevated(&s.exe_path, &s.data_dir, &payload) {
                         Ok(()) => {
                             let _ = platform::autostart_set(&s.exe_path, false);
-                            s.log.ok("已安装并启动 Windows 系统服务 CampusNetService。");
+                            s.log.ok("已安装并启动 Windows 系统服务 HalcyonService。");
                             HttpResponse::ok_json(&json!({
                                 "ok": true,
                                 "service": platform::query_service_status(),
@@ -1103,7 +1106,7 @@ impl RequestHandler for ApiHandler {
                 {
                     match platform::service::uninstall_elevated(&s.exe_path, &s.data_dir) {
                         Ok(()) => {
-                            s.log.ok("已卸载 Windows 系统服务 CampusNetService，原 accounts.txt 已保留。");
+                            s.log.ok("已卸载 Windows 系统服务 HalcyonService，原 accounts.txt 已保留。");
                             HttpResponse::ok_json(&json!({
                                 "ok": true,
                                 "service": platform::query_service_status(),
@@ -1166,7 +1169,7 @@ impl RequestHandler for ApiHandler {
                 match s.notifier.send_test(
                     &s.bus,
                     "green",
-                    "CampusNet · 测试通知",
+                    "Halcyon · 测试通知",
                     "桌面通知工作正常。",
                 ) {
                     Ok(via_tray) => HttpResponse::ok_json(&json!({
@@ -1298,11 +1301,11 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
 
     let cfg_path = opts.data_dir.join("config.json");
     let (cfg, cfg_err) = Config::load(&cfg_path);
-    let log = Arc::new(Logger::new(Some(opts.data_dir.join("campusnet.log"))));
+    let log = Arc::new(Logger::new(Some(opts.data_dir.join("halcyon.log"))));
     log.set_console(opts.console_log);
     let mode_str: &'static str = if opts.is_service { "service" } else { "user" };
     log.info(format!(
-        "CampusNet v{VERSION} 启动（模式={mode_str}，数据目录={}）",
+        "Halcyon v{VERSION} 启动（模式={mode_str}，数据目录={}）",
         opts.data_dir.display()
     ));
     if let Some(e) = cfg_err {
@@ -1529,7 +1532,7 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
     if let Some(h) = eng_handle {
         let _ = h.join();
     }
-    log.info("CampusNet 守护进程已退出。");
+    log.info("Halcyon 守护进程已退出。");
     0
 }
 
@@ -1735,7 +1738,7 @@ fn run_service_tray_frontend(opts: DaemonOptions, initial_info: IpcInfo) -> i32 
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
-    use campusnet_core::util::random_hex;
+    use halcyon_core::util::random_hex;
 
     #[test]
     fn service_migrate_roundtrips_user_dpapi_to_machine_dpapi_readonly() {

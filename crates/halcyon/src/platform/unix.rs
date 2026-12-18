@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-use campusnet_core::traffic::{is_virtual_adapter, CounterReader, CounterSample};
+use halcyon_core::traffic::{is_virtual_adapter, CounterReader, CounterSample};
 
 pub fn chmod_600(path: &Path) {
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));

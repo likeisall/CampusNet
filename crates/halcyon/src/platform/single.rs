@@ -9,8 +9,8 @@ use windows_sys::Win32::System::Threading::{
 
 use super::security::to_wide;
 
-const MUTEX_NAME: &str = r"Local\CampusNet-v3-Daemon";
-const SHOW_EVENT_NAME: &str = r"Local\CampusNet-v3-ShowUI";
+const MUTEX_NAME: &str = r"Local\Halcyon-Daemon";
+const SHOW_EVENT_NAME: &str = r"Local\Halcyon-ShowUI";
 
 pub struct SingleInstance {
     mutex: HANDLE,

@@ -129,39 +129,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "campusnet"
-version = "3.0.0"
-dependencies = [
- "base64",
- "campusnet-core",
- "getrandom 0.2.17",
- "serde",
- "serde_json",
- "tao",
- "tray-icon",
- "url",
- "windows-sys 0.59.0",
- "wry",
-]
-
-[[package]]
-name = "campusnet-core"
-version = "3.0.0"
-dependencies = [
- "base64",
- "cookie_store",
- "encoding_rs",
- "getrandom 0.2.17",
- "native-tls",
- "regex-lite",
- "rustls",
- "serde",
- "serde_json",
- "ureq",
- "url",
-]
-
-[[package]]
 name = "cc"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1005,6 +972,39 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "halcyon"
+version = "3.0.0"
+dependencies = [
+ "base64",
+ "getrandom 0.2.17",
+ "halcyon-core",
+ "serde",
+ "serde_json",
+ "tao",
+ "tray-icon",
+ "url",
+ "windows-sys 0.59.0",
+ "wry",
+]
+
+[[package]]
+name = "halcyon-core"
+version = "3.0.0"
+dependencies = [
+ "base64",
+ "cookie_store",
+ "encoding_rs",
+ "getrandom 0.2.17",
+ "native-tls",
+ "regex-lite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "ureq",
+ "url",
 ]
 
 [[package]]

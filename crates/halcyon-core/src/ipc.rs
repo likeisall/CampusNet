@@ -295,7 +295,11 @@ fn is_authorized(req: &HttpRequest, expected: &str) -> bool {
             return true;
         }
     }
-    if let Some(hdr) = req.headers.get("x-campusnet-token") {
+    if let Some(hdr) = req
+        .headers
+        .get("x-halcyon-token")
+        .or_else(|| req.headers.get("x-campusnet-token"))
+    {
         if constant_time_eq(hdr.trim().as_bytes(), expected.as_bytes()) {
             return true;
         }

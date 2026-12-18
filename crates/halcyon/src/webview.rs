@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::time::{Duration, Instant};
 
-use campusnet_core::ipc::{IpcClient, IpcInfo};
+use halcyon_core::ipc::{IpcClient, IpcInfo};
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -77,7 +77,7 @@ pub fn run_window(
     let proxy = event_loop.create_proxy();
 
     let mut wb = WindowBuilder::new()
-        .with_title(if is_panel { "CampusNet Panel" } else { "CampusNet" })
+        .with_title(if is_panel { "Halcyon Panel" } else { "Halcyon" })
         .with_visible(false) // show only after first frame renders (zero white/black flash)
         .with_resizable(!is_panel)
         .with_decorations(!is_panel)
@@ -163,7 +163,7 @@ pub fn run_window(
                     let payload = match notify::send_toast_now(
                         &dir,
                         "green",
-                        "CampusNet · 测试通知",
+                        "Halcyon · 测试通知",
                         "桌面通知工作正常。",
                     ) {
                         Ok(()) => serde_json::json!({ "ok": true }),
@@ -280,7 +280,7 @@ pub fn run_window(
             }
             Event::UserEvent(WinCmd::PickFolder { auto_import, initial }) if !is_panel => {
                 let init_dir = resolve_initial_folder(&initial, &data_dir_owned);
-                let picked = pick_folder(hwnd, "选择旧版 CampusNet 所在文件夹", init_dir.as_deref());
+                let picked = pick_folder(hwnd, "选择旧版配置所在文件夹", init_dir.as_deref());
                 let payload = serde_json::json!({
                     "path": picked,
                     "auto_import": auto_import,

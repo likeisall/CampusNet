@@ -13,7 +13,7 @@ fn main() {
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
-    let res_obj = out_dir.join("campusnet_res.o");
+    let res_obj = out_dir.join("halcyon_res.o");
 
     if target_env == "gnu" {
         let windres = env::var("WINDRES").unwrap_or_else(|_| "windres".to_string());
@@ -29,7 +29,7 @@ fn main() {
             .status();
         if let Ok(st) = status {
             if st.success() {
-                println!("cargo:rustc-link-arg-bin=campusnet={}", res_obj.display());
+                println!("cargo:rustc-link-arg-bin=halcyon={}", res_obj.display());
             } else {
                 println!("cargo:warning=windres exited with {st}; exe icon omitted");
             }

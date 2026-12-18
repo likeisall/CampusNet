@@ -1,7 +1,7 @@
-// CampusNet.com — tiny Windows CUI shim beside CampusNet.exe (similar to magpie.com).
-// Windows PATHEXT prioritizes .COM over .EXE, so typing `CampusNet status --json`
+// Halcyon.com — tiny Windows CUI shim beside Halcyon.exe (similar to magpie.com).
+// Windows PATHEXT prioritizes .COM over .EXE, so typing `Halcyon status --json`
 // in cmd/PowerShell runs synchronously with inherited stdio & pipes, while
-// double-clicking CampusNet.exe (or launching `-background`/`ui`/`panel`) keeps
+// double-clicking Halcyon.exe (or launching `-background`/`ui`/`panel`) keeps
 // zero console flash.
 #ifndef UNICODE
 #define UNICODE
@@ -61,12 +61,12 @@ int wmain(int argc, wchar_t** argv) {
     DWORD n = GetModuleFileNameW(NULL, self, 32768);
     if (n == 0 || n >= 32760) return 1;
 
-    // Replace trailing .com (or filename) with CampusNet.exe in same directory.
+    // Replace trailing .com (or filename) with Halcyon.exe in same directory.
     wchar_t* slash = NULL;
     for (DWORD i = 0; i < n; i++) {
         if (self[i] == L'\\' || self[i] == L'/') slash = &self[i];
     }
-    const wchar_t* target_name = L"CampusNet.exe";
+    const wchar_t* target_name = L"Halcyon.exe";
     wchar_t exe[32768];
     if (slash) {
         size_t dir_len = (size_t)(slash - self + 1);
@@ -119,7 +119,7 @@ int wmain(int argc, wchar_t** argv) {
     BOOL ok = CreateProcessW(exe, cmdline, NULL, NULL, inherit, flags, NULL, NULL, &si, &pi);
     HeapFree(GetProcessHeap(), 0, cmdline);
     if (!ok) {
-        const wchar_t* msg = L"CampusNet.com: failed to launch CampusNet.exe\r\n";
+        const wchar_t* msg = L"Halcyon.com: failed to launch Halcyon.exe\r\n";
         DWORD written = 0;
         WriteConsoleW(GetStdHandle(STD_ERROR_HANDLE), msg, (DWORD)lstrlenW(msg), &written, NULL);
         return 127;

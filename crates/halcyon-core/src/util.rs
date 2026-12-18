@@ -351,7 +351,7 @@ pub fn build_http_agent(
         .timeout_connect(connect_timeout)
         .redirects(0)
         .no_delay(true)
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) CampusNet/3.0");
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Halcyon/3.0");
 
     if with_cookies {
         builder = builder.cookie_store(cookie_store::CookieStore::default());

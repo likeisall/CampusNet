@@ -4,20 +4,20 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use campusnet_core::accounts::AccountInput;
-use campusnet_core::config::Config;
-use campusnet_core::diag;
-use campusnet_core::engine::{EngineStatus, LoginEngine, NoopNotifier};
-use campusnet_core::ipc::{IpcClient, IpcInfo};
-use campusnet_core::logging::Logger;
-use campusnet_core::migrate;
-use campusnet_core::netaddr::NetAddrResolver;
-use campusnet_core::portal::discovery::{self, DiscoveryOptions};
-use campusnet_core::presets;
-use campusnet_core::selfservice::SelfServiceClient;
-use campusnet_core::update;
-use campusnet_core::util::{format_local_datetime, now_unix_secs};
-use campusnet_core::VERSION;
+use halcyon_core::accounts::AccountInput;
+use halcyon_core::config::Config;
+use halcyon_core::diag;
+use halcyon_core::engine::{EngineStatus, LoginEngine, NoopNotifier};
+use halcyon_core::ipc::{IpcClient, IpcInfo};
+use halcyon_core::logging::Logger;
+use halcyon_core::migrate;
+use halcyon_core::netaddr::NetAddrResolver;
+use halcyon_core::portal::discovery::{self, DiscoveryOptions};
+use halcyon_core::presets;
+use halcyon_core::selfservice::SelfServiceClient;
+use halcyon_core::update;
+use halcyon_core::util::{format_local_datetime, now_unix_secs};
+use halcyon_core::VERSION;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -218,13 +218,13 @@ pub fn run() -> i32 {
         Some("version") => {
             if flags.json {
                 print_json(&json!({
-                    "name": "CampusNet",
+                    "name": "Halcyon",
                     "version": VERSION,
                     "os": std::env::consts::OS,
                     "arch": std::env::consts::ARCH,
                 }));
             } else {
-                println!("CampusNet v{VERSION} ({}/{})", std::env::consts::OS, std::env::consts::ARCH);
+                println!("Halcyon v{VERSION} ({}/{})", std::env::consts::OS, std::env::consts::ARCH);
             }
             0
         }
@@ -282,7 +282,7 @@ fn cmd_status(data_dir: &Path, flags: &Flags) -> i32 {
         if flags.json {
             print_json(&json!({ "running": false, "state": "stopped", "state_text": "未运行" }));
         } else {
-            println!("CampusNet 未运行（数据目录：{}）", data_dir.display());
+            println!("Halcyon 未运行（数据目录：{}）", data_dir.display());
         }
         return 3;
     };
@@ -346,7 +346,7 @@ fn wait_daemon_settle(client: &IpcClient, timeout: Duration) -> Option<EngineSta
 
 fn build_oneshot_engine(data_dir: &Path, is_service: bool) -> (Config, Arc<LoginEngine>) {
     let (cfg, _) = Config::load(&data_dir.join("config.json"));
-    let log = Arc::new(Logger::new(Some(data_dir.join("campusnet.log"))));
+    let log = Arc::new(Logger::new(Some(data_dir.join("halcyon.log"))));
     let store = make_account_store(data_dir, is_service);
     store.set_carriers(cfg.carriers.clone());
     let resolver = Arc::new(NetAddrResolver::new(
@@ -427,7 +427,7 @@ fn cmd_logout(data_dir: &Path, flags: &Flags) -> i32 {
 
 fn cmd_switch(data_dir: &Path, target: Option<&str>, flags: &Flags) -> i32 {
     let Some(t) = target.map(str::trim).filter(|s| !s.is_empty()) else {
-        print_err(flags.json, "用法：campusnet switch <序号|学号|名称>");
+        print_err(flags.json, "用法：halcyon switch <序号|学号|名称>");
         return 2;
     };
     let parsed_idx = t.parse::<usize>().ok();
@@ -566,7 +566,7 @@ fn cmd_diag(data_dir: &Path, flags: &Flags) -> i32 {
             let store = make_account_store(data_dir, false);
             let (accounts, _) = store.load();
             let d = eng.run_diag();
-            let log = Logger::new(Some(data_dir.join("campusnet.log")));
+            let log = Logger::new(Some(data_dir.join("halcyon.log")));
             serde_json::to_value(diag::build_bundle(
                 VERSION,
                 "cli",
@@ -718,7 +718,7 @@ fn print_selfservice(v: &Value, as_json: bool) {
 
 fn cmd_kick(data_dir: &Path, sid: Option<&str>, flags: &Flags) -> i32 {
     let Some(session_id) = sid.map(str::trim).filter(|s| !s.is_empty()) else {
-        print_err(flags.json, "用法：campusnet kick <session_id> [--uid <UID>]");
+        print_err(flags.json, "用法：halcyon kick <session_id> [--uid <UID>]");
         return 2;
     };
     let Some(client) = IpcClient::from_dir(data_dir) else {
@@ -802,11 +802,11 @@ fn cmd_accounts(data_dir: &Path, rest: &[String], flags: &Flags) -> i32 {
         }
         "add" => {
             let Some(id) = rest.get(1) else {
-                print_err(flags.json, "用法：campusnet accounts add <学号> <密码> [运营商] [名称]");
+                print_err(flags.json, "用法：halcyon accounts add <学号> <密码> [运营商] [名称]");
                 return 2;
             };
             let Some(pwd) = rest.get(2) else {
-                print_err(flags.json, "用法：campusnet accounts add <学号> <密码> [运营商] [名称]");
+                print_err(flags.json, "用法：halcyon accounts add <学号> <密码> [运营商] [名称]");
                 return 2;
             };
             let carrier = rest.get(3).cloned().unwrap_or_else(|| "校园网".into());
@@ -835,7 +835,7 @@ fn cmd_accounts(data_dir: &Path, rest: &[String], flags: &Flags) -> i32 {
         }
         "remove" | "rm" | "delete" => {
             let Some(target) = rest.get(1) else {
-                print_err(flags.json, "用法：campusnet accounts remove <序号|学号>");
+                print_err(flags.json, "用法：halcyon accounts remove <序号|学号>");
                 return 2;
             };
             let (existing, _) = store.load_views();
@@ -865,7 +865,7 @@ fn cmd_accounts(data_dir: &Path, rest: &[String], flags: &Flags) -> i32 {
         }
         "move" => {
             let (Some(fs), Some(ts)) = (rest.get(1), rest.get(2)) else {
-                print_err(flags.json, "用法：campusnet accounts move <原序号> <新序号>");
+                print_err(flags.json, "用法：halcyon accounts move <原序号> <新序号>");
                 return 2;
             };
             let (Ok(from), Ok(to)) = (fs.parse::<usize>(), ts.parse::<usize>()) else {
@@ -893,7 +893,7 @@ fn cmd_accounts(data_dir: &Path, rest: &[String], flags: &Flags) -> i32 {
             save_accounts_via_ipc_or_store(data_dir, &store, &inputs, flags.json)
         }
         _ => {
-            print_err(flags.json, "用法：campusnet accounts [list|add|remove|move]");
+            print_err(flags.json, "用法：halcyon accounts [list|add|remove|move]");
             2
         }
     }
@@ -901,7 +901,7 @@ fn cmd_accounts(data_dir: &Path, rest: &[String], flags: &Flags) -> i32 {
 
 fn save_accounts_via_ipc_or_store(
     data_dir: &Path,
-    store: &campusnet_core::accounts::AccountStore,
+    store: &halcyon_core::accounts::AccountStore,
     inputs: &[AccountInput],
     as_json: bool,
 ) -> i32 {
@@ -939,7 +939,7 @@ fn save_accounts_via_ipc_or_store(
 
 fn cmd_migrate(data_dir: &Path, from: Option<&str>, flags: &Flags) -> i32 {
     let Some(dir) = from.map(str::trim).filter(|s| !s.is_empty()) else {
-        print_err(flags.json, "用法：campusnet migrate <旧版目录路径>");
+        print_err(flags.json, "用法：halcyon migrate <旧版目录路径>");
         return 2;
     };
     if let Some(client) = IpcClient::from_dir(data_dir) {
@@ -1116,7 +1116,7 @@ fn cmd_service(data_dir: &Path, exe_path: &Path, sub: Option<&str>, flags: &Flag
             }
         }
         _ => {
-            print_err(flags.json, "用法：campusnet service <status|install|uninstall>");
+            print_err(flags.json, "用法：halcyon service <status|install|uninstall>");
             2
         }
     }
@@ -1165,11 +1165,11 @@ fn cmd_update(flags: &Flags) -> i32 {
 
 fn print_help() {
     println!(
-        "CampusNet v{VERSION} — 轻量级校园网自动登录守护与 CLI
+        "Halcyon v{VERSION} — 轻量级校园网自动登录守护与 CLI
 
 用法：
-  CampusNet                           启动守护并打开主窗口（已运行时唤起）
-  CampusNet <子命令> [参数] [选项]
+  Halcyon                             启动守护并打开主窗口（已运行时唤起）
+  Halcyon <子命令> [参数] [选项]
 
 常用子命令：
   status                              查看当前守护与联网状态

@@ -1,6 +1,6 @@
-# CampusNet v3 Windows release build script (PowerShell 5.1+ compatible).
+# Halcyon v3 Windows release build script (PowerShell 5.1+ compatible).
 # Pipeline: clippy -> test -> linux-musl core check -> release build ->
-#           CampusNet.com shim -> WebView2Loader.dll -> UTF-8 zip -> SHA256SUMS.txt
+#           Halcyon.com shim -> WebView2Loader.dll -> UTF-8 zip -> SHA256SUMS.txt
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
@@ -56,7 +56,7 @@ if (-not $verMatch.Success) {
     throw 'Failed to read workspace version from Cargo.toml'
 }
 $Version = $verMatch.Groups[1].Value
-Write-Host "Building CampusNet v$Version ..."
+Write-Host "Building Halcyon v$Version ..."
 
 # Locate WebView2Loader.dll (x64) inside Cargo registry cache if not passed explicitly
 function Resolve-WebView2Loader {
@@ -107,7 +107,7 @@ try {
         $installedTargets = & rustup target list --installed 2>$null
         if ($LASTEXITCODE -eq 0 -and ($installedTargets -contains 'x86_64-unknown-linux-musl')) {
             Invoke-Step 'Cross-platform core check (x86_64-unknown-linux-musl)' {
-                & cargo check -p campusnet-core --target x86_64-unknown-linux-musl
+                & cargo check -p halcyon-core --target x86_64-unknown-linux-musl
             }
         } else {
             Write-Host '==> Skipping musl core check (target x86_64-unknown-linux-musl not installed)' -ForegroundColor Yellow
@@ -115,23 +115,23 @@ try {
     }
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    Invoke-Step 'Cargo build (--release --bin campusnet)' {
-        & cargo build --release --bin campusnet
+    Invoke-Step 'Cargo build (--release --bin halcyon)' {
+        & cargo build --release --bin halcyon
     }
     $sw.Stop()
     Write-Host ("    Release compiled in {0:F2}s" -f $sw.Elapsed.TotalSeconds)
 
-    $stageDir = Join-Path $OutDir 'CampusNet'
+    $stageDir = Join-Path $OutDir 'Halcyon'
     if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
-    $exeSrc = Join-Path $Root 'target\release\campusnet.exe'
-    $exeDst = Join-Path $stageDir 'CampusNet.exe'
+    $exeSrc = Join-Path $Root 'target\release\halcyon.exe'
+    $exeDst = Join-Path $stageDir 'Halcyon.exe'
     Copy-Item -Path $exeSrc -Destination $exeDst -Force
 
-    $comDst = Join-Path $stageDir 'CampusNet.com'
-    $shimSrc = Join-Path $Root 'shim\campusnet_com.c'
-    Invoke-Step 'Compile CampusNet.com CUI shim (MinGW gcc)' {
+    $comDst = Join-Path $stageDir 'Halcyon.com'
+    $shimSrc = Join-Path $Root 'shim\halcyon_com.c'
+    Invoke-Step 'Compile Halcyon.com CUI shim (MinGW gcc)' {
         & $Gcc -Os -s -municode -mconsole -Wall -Wextra $shimSrc -o $comDst
     }
 
@@ -140,7 +140,7 @@ try {
     Copy-Item -Path $wv2Src -Destination $wv2Dst -Force
 
     # Create UTF-8 zip archive using .NET ZipFile with forward-slash entry names
-    $zipName = "CampusNet-$Version-win-x64.zip"
+    $zipName = "Halcyon-$Version-win-x64.zip"
     $zipPath = Join-Path $OutDir $zipName
     if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
     Write-Host ''
@@ -166,9 +166,9 @@ try {
     Write-Host '==> Generating SHA256SUMS.txt' -ForegroundColor Cyan
     $sumTargets = @(
         @{ Path = $zipPath; Label = $zipName },
-        @{ Path = $exeDst;  Label = 'CampusNet/CampusNet.exe' },
-        @{ Path = $comDst;  Label = 'CampusNet/CampusNet.com' },
-        @{ Path = $wv2Dst;  Label = 'CampusNet/WebView2Loader.dll' }
+        @{ Path = $exeDst;  Label = 'Halcyon/Halcyon.exe' },
+        @{ Path = $comDst;  Label = 'Halcyon/Halcyon.com' },
+        @{ Path = $wv2Dst;  Label = 'Halcyon/WebView2Loader.dll' }
     )
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($t in $sumTargets) {

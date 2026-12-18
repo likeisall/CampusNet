@@ -68,7 +68,7 @@ pub fn init_local_time_offset() {
         }
         // Round to nearest 15 minutes to avoid minute-boundary jitter.
         let rounded = ((diff as f64) / 15.0).round() as i32 * 15;
-        campusnet_core::util::set_local_offset_secs(rounded * 60);
+        halcyon_core::util::set_local_offset_secs(rounded * 60);
     }
 }
 
@@ -114,7 +114,7 @@ pub fn attach_parent_console() {
         }
         if AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
             // Re-open CONOUT$ only if needed via Rust stdio isn't directly assignable;
-            // Windows CUI users use `CampusNet.com` which passes inherited handles.
+            // Windows CUI users use `Halcyon.com` which passes inherited handles.
         }
     }
 }
