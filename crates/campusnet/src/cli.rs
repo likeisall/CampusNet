@@ -943,12 +943,29 @@ fn cmd_migrate(data_dir: &Path, from: Option<&str>, flags: &Flags) -> i32 {
         return 2;
     };
     if let Some(client) = IpcClient::from_dir(data_dir) {
-        match client.post_json("/api/migrate", &json!({ "from_dir": dir })) {
+        let body = if client.info().mode == "service" {
+            let (accounts, accounts_warning) = runtime::prepare_user_migrate_accounts(Path::new(dir));
+            json!({
+                "from_dir": dir,
+                "accounts": accounts,
+                "accounts_warning": accounts_warning,
+            })
+        } else {
+            json!({ "from_dir": dir })
+        };
+        match client.post_json("/api/migrate", &body) {
             Ok(v) => {
                 if flags.json {
                     print_json(&v);
                 } else if v.get("ok").and_then(|x| x.as_bool()) == Some(true) {
                     println!("导入完成。");
+                    if let Some(notes) = v.get("notes").and_then(|x| x.as_array()) {
+                        for n in notes {
+                            if let Some(s) = n.as_str() {
+                                println!("  - {s}");
+                            }
+                        }
+                    }
                 } else {
                     eprintln!("导入失败：{}", v.get("error").and_then(|x| x.as_str()).unwrap_or("未知错误"));
                 }

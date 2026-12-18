@@ -1352,8 +1352,26 @@
       });
     });
 
+    const hasNativeHost = !!(window.ipc && typeof window.ipc.postMessage === 'function');
+
+    window.__cnAutostartResult = (res) => {
+      if (!res) return;
+      state.autostart = !!res.enabled;
+      $('autostartToggle').checked = state.autostart;
+      if (res.silent) return;
+      if (res.ok) {
+        toast(state.autostart ? '已开启开机自启' : '已关闭开机自启');
+      } else {
+        toast(res.error || '更新开机自启失败', 3200);
+      }
+    };
+
     $('autostartToggle').addEventListener('change', async () => {
       const want = $('autostartToggle').checked;
+      if (state.mode === 'service' && hasNativeHost) {
+        postHost(`autostart-set:${want ? '1' : '0'}`);
+        return;
+      }
       try {
         const res = await api('/api/autostart', { method: 'POST', body: { enabled: want } });
         state.autostart = !!res.enabled;
@@ -1383,34 +1401,69 @@
       }
     });
 
+    window.__cnNotifyResult = (res) => {
+      const btn = $('notifyTestBtn');
+      if (btn) { btn.disabled = false; btn.textContent = '测试通知'; }
+      if (res && res.ok) {
+        toast('已发送测试通知');
+      } else {
+        toast((res && res.error) || '发送测试通知失败', 3800);
+      }
+    };
+
     $('notifyTestBtn').addEventListener('click', async () => {
+      const btn = $('notifyTestBtn');
+      btn.disabled = true;
+      btn.textContent = '发送中…';
+      if (state.mode === 'service' && hasNativeHost) {
+        postHost('notify-test');
+        return;
+      }
       try {
         await api('/api/notify/test', { method: 'POST', body: {} });
         toast('已发送测试通知');
-      } catch (e) { toast(e.message); }
+      } catch (e) { toast(e.message, 3800); }
+      finally { btn.disabled = false; btn.textContent = '测试通知'; }
     });
+
+    async function handleMigrateResponse(res) {
+      const btn = $('migrateBtn');
+      const browseBtn = $('migrateBrowseBtn');
+      try {
+        if (res && res.ok) {
+          const accMsg = res.imported_accounts ? '配置与账号已重载' : '配置已重载';
+          toast(`导入完成（${accMsg}）`, 3200);
+          await bootstrap();
+        } else {
+          toast((res && res.error) || '导入失败', 3800);
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+        if (browseBtn) browseBtn.disabled = false;
+      }
+    }
+
+    window.__cnMigrateResult = (res) => { handleMigrateResponse(res); };
 
     async function runMigrate(dir) {
       const btn = $('migrateBtn');
       const browseBtn = $('migrateBrowseBtn');
       btn.disabled = true;
       if (browseBtn) browseBtn.disabled = true;
+      if (state.mode === 'service' && hasNativeHost) {
+        postHost(`migrate-from:${dir}`);
+        return;
+      }
       try {
         const res = await api('/api/migrate', { method: 'POST', body: { from_dir: dir } });
-        if (res.ok) {
-          toast('导入完成，已重载配置与账号', 3000);
-          await bootstrap();
-        } else {
-          toast(res.error || '导入失败', 3200);
-        }
-      } catch (e) { toast(e.message); }
-      finally {
+        await handleMigrateResponse(res);
+      } catch (e) {
+        toast(e.message, 3800);
         btn.disabled = false;
         if (browseBtn) browseBtn.disabled = false;
       }
     }
 
-    const hasNativeHost = !!(window.ipc && typeof window.ipc.postMessage === 'function');
     const browseBtn = $('migrateBrowseBtn');
     if (browseBtn && hasNativeHost) {
       browseBtn.hidden = false;
@@ -1558,6 +1611,9 @@
         renderAccountsTab();
         fillConfigForm();
         renderSystemSettings();
+        if (state.mode === 'service') {
+          postHost('autostart-query');
+        }
         positionNavThumb(true);
       }
       signalReady();

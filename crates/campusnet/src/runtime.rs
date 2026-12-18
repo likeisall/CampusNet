@@ -5,10 +5,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use campusnet_core::accounts::{default_carrier_options, AccountInput, AccountStore};
+use campusnet_core::accounts::{default_carrier_options, AccountInput, AccountStore, PlaintextProtector};
 use campusnet_core::config::{Config, ConfigPatch};
 use campusnet_core::diag;
-use campusnet_core::engine::{DiagResult, LoginEngine};
+use campusnet_core::engine::{DiagResult, LoginEngine, Notifier};
 #[cfg(windows)]
 use campusnet_core::engine::EngineStatus;
 use campusnet_core::ipc::{
@@ -304,6 +304,269 @@ pub fn focus_window_by_title(title: &str) -> bool {
     }
 }
 
+struct ServiceBusNotifier {
+    bus: Arc<EventBus>,
+    enabled: AtomicBool,
+}
+
+impl ServiceBusNotifier {
+    fn new(bus: Arc<EventBus>, enabled: bool) -> Self {
+        Self {
+            bus,
+            enabled: AtomicBool::new(enabled),
+        }
+    }
+
+    fn set_enabled(&self, on: bool) {
+        self.enabled.store(on, Ordering::Relaxed);
+    }
+
+    fn publish_now(&self, accent: &str, title: &str, lines: &[String]) {
+        self.bus.publish_json(
+            "notify",
+            &json!({
+                "accent": accent,
+                "title": title,
+                "lines": lines,
+            }),
+        );
+    }
+}
+
+impl Notifier for ServiceBusNotifier {
+    fn notify(&self, accent: &str, title: &str, lines: &[String]) {
+        if !self.enabled.load(Ordering::Relaxed) {
+            return;
+        }
+        self.publish_now(accent, title, lines);
+    }
+}
+
+enum DaemonNotifier {
+    Local(NotifyHandle),
+    ServiceBus(Arc<ServiceBusNotifier>),
+}
+
+impl DaemonNotifier {
+    fn as_notifier(&self) -> Arc<dyn Notifier> {
+        match self {
+            Self::Local(h) => h.as_notifier(),
+            Self::ServiceBus(s) => s.clone(),
+        }
+    }
+
+    fn set_enabled(&self, on: bool) {
+        match self {
+            Self::Local(h) => h.set_enabled(on),
+            Self::ServiceBus(s) => s.set_enabled(on),
+        }
+    }
+
+    fn send_test(&self, bus: &EventBus, accent: &str, title: &str, body: &str) -> Result<bool, String> {
+        match self {
+            Self::Local(h) => h.send_test(accent, title, body).map(|()| false),
+            Self::ServiceBus(s) => {
+                if bus.subscriber_count() == 0 {
+                    return Err(
+                        "系统服务运行在 Session 0，无法直接弹窗；请保持桌面托盘前端运行后重试"
+                            .to_string(),
+                    );
+                }
+                s.publish_now(accent, title, &[body.to_string()]);
+                Ok(true)
+            }
+        }
+    }
+}
+
+/// Reads and decrypts legacy `from_dir/accounts.txt` in the current logged-in user session
+/// (read-only; never mutates `from_dir` and never writes plaintext to disk) so that
+/// `CampusNetService` (LocalSystem) can re-encrypt them into `service-accounts.txt`.
+pub fn prepare_user_migrate_accounts(
+    from_dir: &Path,
+) -> (Option<Vec<AccountInput>>, Option<String>) {
+    let acc_path = from_dir.join("accounts.txt");
+    if !acc_path.is_file() {
+        return (None, None);
+    }
+    let carriers = {
+        let cfg_path = from_dir.join("config.json");
+        if cfg_path.is_file() {
+            let (cfg, _) = Config::load_read_only(&cfg_path);
+            cfg.carriers
+        } else {
+            Config::default().carriers
+        }
+    };
+    let store = AccountStore::new(acc_path, platform::user_password_protector(), None);
+    store.set_carriers(carriers);
+    let (list, warn) = store.load_read_only();
+    let inputs: Vec<AccountInput> = list
+        .into_iter()
+        .map(|a| AccountInput {
+            id: a.id,
+            carrier: a.carrier,
+            password: a.password,
+            name: a.name,
+            keep_password: false,
+            prev_id: String::new(),
+        })
+        .collect();
+    (Some(inputs), warn)
+}
+
+fn migrate_for_service(
+    from_dir: &Path,
+    data_dir: &Path,
+    store: &AccountStore,
+    decrypted_accounts: Option<&[AccountInput]>,
+    accounts_warning: Option<&str>,
+) -> migrate::MigrateResult {
+    let mut res = migrate::MigrateResult {
+        ok: false,
+        imported_config: false,
+        imported_accounts: false,
+        backup_dir: String::new(),
+        notes: Vec::new(),
+        error: String::new(),
+    };
+    if !from_dir.is_dir() {
+        res.error = format!("源目录不存在：{}", from_dir.display());
+        return res;
+    }
+    let same_dir = match (fs::canonicalize(from_dir), fs::canonicalize(data_dir)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if same_dir && decrypted_accounts.is_none() {
+        res.error = "源目录与当前数据目录相同，无需导入。".to_string();
+        return res;
+    }
+
+    let src_cfg = from_dir.join("config.json");
+    let src_acc = from_dir.join("accounts.txt");
+    if !src_cfg.is_file() && !src_acc.is_file() && decrypted_accounts.is_none() {
+        res.error = "源目录中未找到 config.json 或 accounts.txt。".to_string();
+        return res;
+    }
+
+    let dst_cfg = data_dir.join("config.json");
+    let dst_acc = data_dir.join("accounts.txt");
+    #[cfg(windows)]
+    let dst_svc_acc = data_dir.join(crate::platform::service::SERVICE_ACCOUNTS_FILE);
+    #[cfg(not(windows))]
+    let dst_svc_acc = data_dir.join("accounts.txt");
+
+    let stamp = format_local_datetime(now_unix_secs())
+        .replace(['-', ':'], "")
+        .replace(' ', "_");
+    let bak_dir = data_dir.join(format!("backup-before-migrate-{stamp}"));
+    if dst_cfg.is_file() || dst_acc.is_file() || dst_svc_acc.is_file() {
+        if let Err(e) = fs::create_dir_all(&bak_dir) {
+            res.error = format!("创建备份目录失败：{e}");
+            return res;
+        }
+        for (src, name) in [
+            (&dst_cfg, "config.json"),
+            (&dst_acc, "accounts.txt"),
+            (&dst_svc_acc, "service-accounts.txt"),
+        ] {
+            if src.is_file() {
+                if let Err(e) = fs::copy(src, bak_dir.join(name)) {
+                    res.error = format!("备份现有 {name} 失败：{e}");
+                    return res;
+                }
+            }
+        }
+        res.backup_dir = bak_dir.display().to_string();
+        res.notes.push(format!("已备份现有配置至：{}", res.backup_dir));
+    }
+
+    let mut carriers = Config::default().carriers;
+    if !same_dir && src_cfg.is_file() {
+        let (mut loaded, err) = Config::load_read_only(&src_cfg);
+        if let Some(e) = err {
+            res.notes.push(format!("警告：旧 config.json 解析异常（{e}），已按默认值跳过"));
+        } else {
+            carriers = loaded.carriers.clone();
+            if let Err(e) = loaded.save(&dst_cfg) {
+                res.error = format!("写入新 config.json 失败：{e}");
+                return res;
+            }
+            res.imported_config = true;
+            res.notes.push("已成功导入并规范化 config.json。".to_string());
+        }
+    } else if dst_cfg.is_file() {
+        let (loaded, _) = Config::load_read_only(&dst_cfg);
+        carriers = loaded.carriers;
+    }
+    store.set_carriers(carriers.clone());
+
+    if let Some(list) = decrypted_accounts {
+        if !list.is_empty() {
+            if let Err(e) = store.save_inputs(list) {
+                res.error = format!("写入系统服务账号表失败：{e}");
+                return res;
+            }
+            res.imported_accounts = true;
+            res.notes.push(format!(
+                "已将 {} 个旧版账号重加密导入系统服务（service-accounts.txt）。",
+                list.len()
+            ));
+            if !same_dir && src_acc.is_file() {
+                if let Ok(bytes) = fs::read(&src_acc) {
+                    let restrict_opt = platform::ipc_file_restrictor(data_dir, true);
+                    if let Some(ref r) = restrict_opt {
+                        let cb = |p: &Path| r(p);
+                        let _ = atomic_write(&dst_acc, &bytes, Some(&cb));
+                    } else {
+                        let _ = atomic_write(&dst_acc, &bytes, None);
+                    }
+                }
+            }
+        } else if let Some(w) = accounts_warning.filter(|s| !s.trim().is_empty()) {
+            res.error = format!("未能从旧版 accounts.txt 解密出可用账号：{w}");
+            return res;
+        } else {
+            res.notes.push("旧版 accounts.txt 中未包含有效账号行。".to_string());
+        }
+    } else if src_acc.is_file() {
+        let raw_txt = fs::read_to_string(&src_acc).unwrap_or_default();
+        if raw_txt.contains("dpapi:") {
+            res.error = "旧版 accounts.txt 使用了当前用户 DPAPI 加密，系统服务无法直接解密；请通过客户端窗口或命令行执行导入。".to_string();
+            return res;
+        }
+        let plain_store = AccountStore::new(src_acc.clone(), Arc::new(PlaintextProtector), None);
+        plain_store.set_carriers(carriers);
+        let (list, _) = plain_store.load_read_only();
+        if !list.is_empty() {
+            let inputs: Vec<AccountInput> = list
+                .into_iter()
+                .map(|a| AccountInput {
+                    id: a.id,
+                    carrier: a.carrier,
+                    password: a.password,
+                    name: a.name,
+                    keep_password: false,
+                    prev_id: String::new(),
+                })
+                .collect();
+            if let Err(e) = store.save_inputs(&inputs) {
+                res.error = format!("写入系统服务账号表失败：{e}");
+                return res;
+            }
+            res.imported_accounts = true;
+            res.notes.push(format!("已将 {} 个明文账号加密导入系统服务。", inputs.len()));
+        }
+    }
+
+    res.ok = res.imported_config || res.imported_accounts;
+    if !res.ok && res.error.is_empty() {
+        res.error = "未能导入任何有效文件。".to_string();
+    }
+    res
+}
+
 struct AppState {
     data_dir: PathBuf,
     exe_path: PathBuf,
@@ -311,7 +574,7 @@ struct AppState {
     mode: &'static str, // "user" | "service"
     status_port: u16,
     log: Arc<Logger>,
-    notifier: NotifyHandle,
+    notifier: DaemonNotifier,
     store: Arc<AccountStore>,
     net_info: Arc<dyn NetInfoProvider>,
     engine: Arc<LoginEngine>,
@@ -382,6 +645,7 @@ impl AppState {
         if let Some(e) = err {
             self.log.warn(format!("重载配置异常：{e}"));
         }
+        self.store.set_carriers(cfg.carriers.clone());
         self.notifier.set_enabled(cfg.notify_enabled);
         self.self_service.update_base_url(&cfg.self_service_url);
         self.ui_mgr.set_theme(&cfg.ui_theme);
@@ -859,17 +1123,31 @@ impl RequestHandler for ApiHandler {
                 #[derive(Deserialize)]
                 struct Body {
                     from_dir: String,
+                    #[serde(default)]
+                    accounts: Option<Vec<AccountInput>>,
+                    #[serde(default)]
+                    accounts_warning: Option<String>,
                 }
                 let b: Body = match req.body_json() {
                     Ok(v) => v,
                     Err(e) => return HttpResponse::err_json(400, &e),
                 };
-                let restrict_opt = platform::user_file_restrictor();
-                let res = if let Some(ref r) = restrict_opt {
-                    let cb = |p: &Path| r(p);
-                    migrate::migrate_from_dir(Path::new(&b.from_dir), &s.data_dir, Some(&cb))
+                let res = if s.mode == "service" {
+                    migrate_for_service(
+                        Path::new(&b.from_dir),
+                        &s.data_dir,
+                        &s.store,
+                        b.accounts.as_deref(),
+                        b.accounts_warning.as_deref(),
+                    )
                 } else {
-                    migrate::migrate_from_dir(Path::new(&b.from_dir), &s.data_dir, None)
+                    let restrict_opt = platform::user_file_restrictor();
+                    if let Some(ref r) = restrict_opt {
+                        let cb = |p: &Path| r(p);
+                        migrate::migrate_from_dir(Path::new(&b.from_dir), &s.data_dir, Some(&cb))
+                    } else {
+                        migrate::migrate_from_dir(Path::new(&b.from_dir), &s.data_dir, None)
+                    }
                 };
                 if res.ok {
                     s.reload_from_disk();
@@ -885,11 +1163,16 @@ impl RequestHandler for ApiHandler {
             }
 
             ("POST", "/api/notify/test") => {
-                match s
-                    .notifier
-                    .send_test("green", "CampusNet · 测试通知", "桌面通知工作正常。")
-                {
-                    Ok(()) => HttpResponse::ok_json(&json!({ "ok": true })),
+                match s.notifier.send_test(
+                    &s.bus,
+                    "green",
+                    "CampusNet · 测试通知",
+                    "桌面通知工作正常。",
+                ) {
+                    Ok(via_tray) => HttpResponse::ok_json(&json!({
+                        "ok": true,
+                        "via": if via_tray { "service-tray" } else { "local" },
+                    })),
                     Err(e) => HttpResponse::err_json(500, &e),
                 }
             }
@@ -1040,7 +1323,19 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
         cfg.wlan_user_mac.clone(),
         net_info.clone(),
     ));
-    let notifier = platform::create_notifier(log.clone(), &opts.data_dir, cfg.notify_enabled && !opts.is_service);
+    let bus = Arc::new(EventBus::new());
+    let notifier = if opts.is_service {
+        DaemonNotifier::ServiceBus(Arc::new(ServiceBusNotifier::new(
+            bus.clone(),
+            cfg.notify_enabled,
+        )))
+    } else {
+        DaemonNotifier::Local(platform::create_notifier(
+            log.clone(),
+            &opts.data_dir,
+            cfg.notify_enabled,
+        ))
+    };
     let engine = Arc::new(LoginEngine::new(
         cfg.clone(),
         store.clone(),
@@ -1055,7 +1350,6 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
 
     let self_service = Arc::new(SelfServiceClient::new(&cfg.self_service_url));
     let traffic = Arc::new(TrafficMonitor::new(TRAFFIC_HISTORY_CAP, platform::counter_reader()));
-    let bus = Arc::new(EventBus::new());
     let ui_mgr = UiChildManager::new(opts.exe_path.clone(), opts.data_dir.clone(), cfg.ui_theme.clone());
     let shutdown = ShutdownGate::new();
 
@@ -1334,6 +1628,36 @@ fn run_service_tray_frontend(opts: DaemonOptions, initial_info: IpcInfo) -> i32 
                                             sse_ui.set_theme(&c.ui_theme);
                                         }
                                     }
+                                    "notify" => {
+                                        #[derive(Deserialize)]
+                                        struct NotifyPayload {
+                                            #[serde(default)]
+                                            accent: String,
+                                            #[serde(default)]
+                                            title: String,
+                                            #[serde(default)]
+                                            lines: Vec<String>,
+                                        }
+                                        if let Ok(np) = serde_json::from_str::<NotifyPayload>(data) {
+                                            let dir = sse_dir.clone();
+                                            let _ = thread::Builder::new()
+                                                .name("svc-tray-toast".into())
+                                                .spawn(move || {
+                                                    let accent = if np.accent.is_empty() {
+                                                        "blue"
+                                                    } else {
+                                                        np.accent.as_str()
+                                                    };
+                                                    let body = np.lines.join("\n");
+                                                    let _ = crate::platform::notify::send_toast_now(
+                                                        &dir,
+                                                        accent,
+                                                        &np.title,
+                                                        &body,
+                                                    );
+                                                });
+                                        }
+                                    }
                                     "quit-tray" | "shutdown" => {
                                         sse_stop.store(true, Ordering::SeqCst);
                                         let _ = sse_tx.try_send(TrayUpdate::Quit);
@@ -1406,4 +1730,81 @@ fn run_service_tray_frontend(opts: DaemonOptions, initial_info: IpcInfo) -> i32 
     stopped.store(true, Ordering::SeqCst);
     ui_mgr.close_all();
     0
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use campusnet_core::util::random_hex;
+
+    #[test]
+    fn service_migrate_roundtrips_user_dpapi_to_machine_dpapi_readonly() {
+        let base = std::env::temp_dir().join(format!("cn_svc_mig_{}", random_hex(6)));
+        let src = base.join("legacy");
+        let dst = base.join("service_dir");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+
+        // Prepare legacy WinUI-style config + current-user DPAPI encrypted accounts.txt
+        fs::write(
+            src.join("config.json"),
+            r#"{"portal_host":"10.1.2.3","portal_port":801,"self_service_url":"http://10.1.2.4"}"#,
+        )
+        .unwrap();
+        let legacy_store = AccountStore::new(
+            src.join("accounts.txt"),
+            platform::user_password_protector(),
+            None,
+        );
+        legacy_store
+            .save_inputs(&[AccountInput {
+                id: "20260001".into(),
+                carrier: "中国联通".into(),
+                password: "test-secret-pwd!".into(),
+                name: "主账号".into(),
+                keep_password: false,
+                prev_id: String::new(),
+            }])
+            .unwrap();
+        let legacy_bytes_before = fs::read(src.join("accounts.txt")).unwrap();
+        assert!(
+            String::from_utf8_lossy(&legacy_bytes_before).contains("dpapi:"),
+            "legacy accounts.txt should be user-DPAPI encrypted"
+        );
+
+        let svc_store = AccountStore::new(
+            dst.join(crate::platform::service::SERVICE_ACCOUNTS_FILE),
+            platform::service_password_protector(),
+            None,
+        );
+
+        // Calling migrate_for_service without user-decrypted accounts must refuse dpapi: honestly
+        let fail_res = migrate_for_service(&src, &dst, &svc_store, None, None);
+        assert!(!fail_res.ok);
+        assert!(fail_res.error.contains("DPAPI"));
+
+        // User-session decrypt + service re-encrypt into service-accounts.txt
+        let (acc_inputs, warn) = prepare_user_migrate_accounts(&src);
+        let list = acc_inputs.expect("decrypted inputs");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].password, "test-secret-pwd!");
+
+        let ok_res = migrate_for_service(&src, &dst, &svc_store, Some(&list), warn.as_deref());
+        assert!(ok_res.ok && ok_res.imported_config && ok_res.imported_accounts);
+
+        // Legacy source file must remain byte-for-byte untouched
+        assert_eq!(fs::read(src.join("accounts.txt")).unwrap(), legacy_bytes_before);
+
+        // Service store must decrypt from service-accounts.txt (dpapi-lm:)
+        let svc_raw = fs::read_to_string(dst.join(crate::platform::service::SERVICE_ACCOUNTS_FILE)).unwrap();
+        assert!(svc_raw.contains("dpapi-lm:"));
+        assert!(!svc_raw.contains("test-secret-pwd!"));
+        let (loaded, load_warn) = svc_store.load();
+        assert!(load_warn.is_none());
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].id, "20260001");
+        assert_eq!(loaded[0].password, "test-secret-pwd!");
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }

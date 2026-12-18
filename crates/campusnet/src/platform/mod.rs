@@ -186,9 +186,8 @@ impl NotifyHandle {
 pub fn create_notifier(log: Arc<Logger>, data_dir: &Path, enabled: bool) -> NotifyHandle {
     #[cfg(windows)]
     {
-        let icon_dir = notify::extract_badges(data_dir);
         NotifyHandle {
-            inner: Arc::new(notify::WinNotifier::new(log, icon_dir, enabled)),
+            inner: Arc::new(notify::WinNotifier::new(log, data_dir.to_path_buf(), enabled)),
         }
     }
     #[cfg(not(windows))]

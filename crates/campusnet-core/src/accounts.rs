@@ -321,6 +321,22 @@ impl AccountStore {
         (parsed.accounts, warn_msg)
     }
 
+    /// Reads and decrypts accounts without mutating the file on disk (safe for legacy read-only directories).
+    pub fn load_read_only(&self) -> (Vec<Account>, Option<String>) {
+        let carriers = self.carriers.lock().unwrap().clone();
+        let raw = match fs::read(&self.path) {
+            Ok(b) => b,
+            Err(e) => return (Vec::new(), Some(e.to_string())),
+        };
+        let parsed = self.parse_bytes(&raw, &carriers);
+        let warn = if parsed.warnings.is_empty() {
+            None
+        } else {
+            Some(parsed.warnings.join("；"))
+        };
+        (parsed.accounts, warn)
+    }
+
     pub fn load_views(&self) -> (Vec<AccountView>, Option<String>) {
         let (list, err) = self.load();
         let enc = self.protector.encrypts();

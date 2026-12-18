@@ -37,7 +37,8 @@ use wry::{WebContext, WebViewBuilder};
 
 use crate::assets::icons;
 use crate::assets::APP_ICO;
-use crate::platform::security;
+use crate::platform::{self, notify, security};
+use crate::runtime;
 
 const PANEL_LOGICAL_W: f64 = 328.0;
 const PANEL_MIN_H: f64 = 180.0;
@@ -51,6 +52,7 @@ enum WinCmd {
     ResizePanel(f64),
     SetTheme(String),
     PickFolder { auto_import: bool, initial: String },
+    EvalJs(String),
     Close,
     OpenMain,
 }
@@ -116,6 +118,8 @@ pub fn run_window(
     let mut web_ctx = WebContext::new(Some(udf_dir));
     let proxy_ipc = proxy.clone();
     let ipc_for_open = ipc.clone();
+    let ipc_for_migrate = ipc.clone();
+    let data_dir_for_ipc = data_dir.to_path_buf();
     let allowed_port = ipc.port;
 
     let webview = match WebViewBuilder::with_web_context(&mut web_ctx)
@@ -152,6 +156,75 @@ pub fn run_window(
                     auto_import: mode.trim() == "import",
                     initial: initial.trim().to_string(),
                 });
+            } else if body == "notify-test" {
+                let p = proxy_ipc.clone();
+                let dir = data_dir_for_ipc.clone();
+                let _ = std::thread::spawn(move || {
+                    let payload = match notify::send_toast_now(
+                        &dir,
+                        "green",
+                        "CampusNet · 测试通知",
+                        "桌面通知工作正常。",
+                    ) {
+                        Ok(()) => serde_json::json!({ "ok": true }),
+                        Err(e) => serde_json::json!({ "ok": false, "error": e }),
+                    };
+                    if let Ok(arg) = serde_json::to_string(&payload) {
+                        let _ = p.send_event(WinCmd::EvalJs(format!(
+                            "window.__cnNotifyResult && window.__cnNotifyResult({arg});"
+                        )));
+                    }
+                });
+            } else if let Some(dir_str) = body.strip_prefix("migrate-from:") {
+                let from_dir = dir_str.trim().to_string();
+                let p = proxy_ipc.clone();
+                let ipc_c = ipc_for_migrate.clone();
+                let _ = std::thread::spawn(move || {
+                    let (accounts, accounts_warning) =
+                        runtime::prepare_user_migrate_accounts(Path::new(&from_dir));
+                    let req_body = serde_json::json!({
+                        "from_dir": from_dir,
+                        "accounts": accounts,
+                        "accounts_warning": accounts_warning,
+                    });
+                    let payload = match IpcClient::new(ipc_c).post_json("/api/migrate", &req_body) {
+                        Ok(v) => v,
+                        Err(e) => serde_json::json!({ "ok": false, "error": e }),
+                    };
+                    if let Ok(arg) = serde_json::to_string(&payload) {
+                        let _ = p.send_event(WinCmd::EvalJs(format!(
+                            "window.__cnMigrateResult && window.__cnMigrateResult({arg});"
+                        )));
+                    }
+                });
+            } else if body == "autostart-query" {
+                let exe = runtime::current_exe_path();
+                let enabled = platform::autostart_is_installed(&exe);
+                let payload = serde_json::json!({ "ok": true, "enabled": enabled, "silent": true });
+                if let Ok(arg) = serde_json::to_string(&payload) {
+                    let _ = proxy_ipc.send_event(WinCmd::EvalJs(format!(
+                        "window.__cnAutostartResult && window.__cnAutostartResult({arg});"
+                    )));
+                }
+            } else if let Some(flag) = body.strip_prefix("autostart-set:") {
+                let want = flag.trim() == "1" || flag.trim().eq_ignore_ascii_case("true");
+                let exe = runtime::current_exe_path();
+                let payload = match platform::autostart_set(&exe, want) {
+                    Ok(()) => serde_json::json!({
+                        "ok": true,
+                        "enabled": platform::autostart_is_installed(&exe),
+                    }),
+                    Err(e) => serde_json::json!({
+                        "ok": false,
+                        "enabled": platform::autostart_is_installed(&exe),
+                        "error": e,
+                    }),
+                };
+                if let Ok(arg) = serde_json::to_string(&payload) {
+                    let _ = proxy_ipc.send_event(WinCmd::EvalJs(format!(
+                        "window.__cnAutostartResult && window.__cnAutostartResult({arg});"
+                    )));
+                }
             }
         })
         .build(&window)
@@ -217,6 +290,9 @@ pub fn run_window(
                         "window.__cnFolderPicked && window.__cnFolderPicked({js_arg});"
                     ));
                 }
+            }
+            Event::UserEvent(WinCmd::EvalJs(js)) => {
+                let _ = webview.evaluate_script(&js);
             }
             Event::UserEvent(WinCmd::Close) | Event::UserEvent(WinCmd::OpenMain) => {
                 *control_flow = ControlFlow::Exit;
