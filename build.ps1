@@ -1,101 +1,189 @@
-﻿#Requires -Version 5.1
+# CampusNet v3 Windows release build script (PowerShell 5.1+ compatible).
+# Pipeline: clippy -> test -> linux-musl core check -> release build ->
+#           CampusNet.com shim -> WebView2Loader.dll -> UTF-8 zip -> SHA256SUMS.txt
+#
+# Usage:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -SkipClippy -SkipMusl
 [CmdletBinding()]
 param(
+    [string]$OutDir = '',
+    [string]$RustupHome = '',
+    [string]$CargoHome = '',
+    [string]$Gcc = 'gcc',
+    [string]$WebView2LoaderDll = '',
+    [string]$TempDir = '',
+    [switch]$SkipClippy,
     [switch]$SkipTests,
-    [switch]$SelfContained,
-    [switch]$Force,
-    [ValidateSet('Debug', 'Release')]
-    [string]$Configuration = 'Release',
-    [string]$DotnetExe = '',
-    [string]$OutDir = ''
+    [switch]$SkipMusl,
+    [switch]$SkipJsCheck
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (-not $OutDir) { $OutDir = Join-Path $Root 'dist\CampusNet-WinUI' }
-
-if (-not [string]::IsNullOrWhiteSpace($DotnetExe)) {
-    if (-not (Test-Path -LiteralPath $DotnetExe -PathType Leaf)) {
-        throw "指定的 -DotnetExe 不存在：$DotnetExe"
-    }
-}
-elseif (-not [string]::IsNullOrWhiteSpace($env:CAMPUSNET_DOTNET)) {
-    if (-not (Test-Path -LiteralPath $env:CAMPUSNET_DOTNET -PathType Leaf)) {
-        throw "环境变量 CAMPUSNET_DOTNET 指向的路径不存在：$($env:CAMPUSNET_DOTNET)"
-    }
-    $DotnetExe = $env:CAMPUSNET_DOTNET
-}
-else {
-    $cmd = Get-Command dotnet -ErrorAction SilentlyContinue
-    if ($cmd) { $DotnetExe = $cmd.Source }
-    else { throw "未找到 dotnet SDK（请安装 .NET 9 SDK 或通过 -DotnetExe / CAMPUSNET_DOTNET 指定）" }
+if (-not $OutDir) {
+    $OutDir = Join-Path $Root 'dist'
 }
 
-$scFlag = if ($SelfContained) { 'true' } else { 'false' }
-$testOut = $null
+if ($RustupHome) { $env:RUSTUP_HOME = $RustupHome }
+if ($CargoHome)  { $env:CARGO_HOME  = $CargoHome }
+if ($TempDir) {
+    if (-not (Test-Path $TempDir)) { New-Item -ItemType Directory -Force -Path $TempDir | Out-Null }
+    $env:TMP = $TempDir
+    $env:TEMP = $TempDir
+}
+if ($env:CARGO_HOME) {
+    $cargoBin = Join-Path $env:CARGO_HOME 'bin'
+    if ((Test-Path $cargoBin) -and ($env:PATH -notlike "*$cargoBin*")) {
+        $env:PATH = "$cargoBin;$env:PATH"
+    }
+}
+
+function Invoke-Step {
+    param([string]$Label, [scriptblock]$Action)
+    Write-Host ''
+    Write-Host "==> $Label" -ForegroundColor Cyan
+    & $Action
+    if ($LASTEXITCODE -ne 0) {
+        throw "Step failed ($Label) with exit code $LASTEXITCODE"
+    }
+}
+
+# Read workspace version from Cargo.toml
+$cargoToml = Get-Content (Join-Path $Root 'Cargo.toml') -Raw -Encoding UTF8
+$verMatch = [regex]::Match($cargoToml, '(?m)^\s*version\s*=\s*"([^"]+)"')
+if (-not $verMatch.Success) {
+    throw 'Failed to read workspace version from Cargo.toml'
+}
+$Version = $verMatch.Groups[1].Value
+Write-Host "Building CampusNet v$Version ..."
+
+# Locate WebView2Loader.dll (x64) inside Cargo registry cache if not passed explicitly
+function Resolve-WebView2Loader {
+    if ($WebView2LoaderDll) {
+        if (-not (Test-Path $WebView2LoaderDll)) {
+            throw "WebView2Loader.dll not found: $WebView2LoaderDll"
+        }
+        return (Resolve-Path $WebView2LoaderDll).Path
+    }
+    $cargoRoot = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+    $regSrc = Join-Path $cargoRoot 'registry\src'
+    if (Test-Path $regSrc) {
+        $found = Get-ChildItem -Path $regSrc -Filter 'WebView2Loader.dll' -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match 'webview2-com-sys' -and $_.FullName -match '\\x64\\' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+        if ($found) { return $found.FullName }
+    }
+    throw 'Unable to locate x64 WebView2Loader.dll in CARGO_HOME registry cache; pass -WebView2LoaderDll <path>.'
+}
 
 Push-Location $Root
 try {
+    if (-not $SkipJsCheck) {
+        $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+        if ($nodeCmd) {
+            Invoke-Step 'Frontend JS syntax check (node --check)' {
+                & node --check (Join-Path $Root 'web\app.js')
+            }
+        } else {
+            Write-Host '==> Skipping node --check (node not found on PATH)' -ForegroundColor Yellow
+        }
+    }
+
+    if (-not $SkipClippy) {
+        Invoke-Step 'Cargo clippy (--workspace --all-targets -- -D warnings)' {
+            & cargo clippy --workspace --all-targets -- -D warnings
+        }
+    }
+
     if (-not $SkipTests) {
-        Write-Host "=== 1/2 运行 CampusNet.Core 单元测试 ($Configuration) ===" -ForegroundColor Cyan
-        $testOut = Join-Path $env:TEMP ("campusnet-winui-test-" + [guid]::NewGuid().ToString('N'))
-        & $DotnetExe test 'tests\CampusNet.Core.Tests\CampusNet.Core.Tests.csproj' -c $Configuration -o $testOut -nodeReuse:false
-        if ($LASTEXITCODE -ne 0) { throw "单元测试失败 (exit $LASTEXITCODE)" }
-    }
-
-    $modeLabel = if ($SelfContained) { 'Self-Contained' } else { 'Framework-Dependent' }
-    Write-Host "=== 2/2 发布 WinUI 3 Unpackaged (win-x64, $Configuration, $modeLabel) ===" -ForegroundColor Cyan
-    if (Test-Path -LiteralPath $OutDir) {
-        $hasUserData = (Test-Path -LiteralPath (Join-Path $OutDir 'accounts.txt')) -or
-                       (Test-Path -LiteralPath (Join-Path $OutDir 'config.json'))
-        if ($hasUserData -and -not $Force) {
-            throw "输出目录包含用户数据（accounts.txt 或 config.json），为防止误删已中止：$OutDir。请先备份，或显式传入 -Force 覆盖。"
-        }
-        Remove-Item -LiteralPath $OutDir -Recurse -Force
-    }
-
-    & $DotnetExe publish 'src\CampusNet.App\CampusNet.App.csproj' `
-        -c $Configuration -r win-x64 --self-contained $scFlag `
-        -p:WindowsAppSDKSelfContained=$scFlag `
-        -p:Platform=x64 `
-        -p:DebugType=none -p:DebugSymbols=false `
-        -nodeReuse:false `
-        -o $OutDir
-    if ($LASTEXITCODE -ne 0) { throw "发布失败 (exit $LASTEXITCODE)" }
-
-    # 仅保留中英文（zh-CN / en-US）语言包，清理其余 WinAppSDK 多国 .mui 目录
-    $keepLocales = @('zh-CN', 'en-US')
-    $removedLocales = 0
-    Get-ChildItem -LiteralPath $OutDir -Directory | Where-Object {
-        $_.Name -match '^[a-z]{2,3}(-[A-Za-z0-9]+){1,2}$' -and
-        ($keepLocales -notcontains $_.Name)
-    } | ForEach-Object {
-        $files = Get-ChildItem -LiteralPath $_.FullName -Recurse -File
-        $onlyLocaleRes = ($files.Count -gt 0) -and -not ($files | Where-Object {
-            $_.Extension -ne '.mui' -and $_.Name -notlike '*.resources.dll'
-        })
-        if ($onlyLocaleRes) {
-            Remove-Item -LiteralPath $_.FullName -Recurse -Force
-            $removedLocales++
+        Invoke-Step 'Cargo test (--workspace)' {
+            & cargo test --workspace
         }
     }
-    if ($removedLocales -gt 0) {
-        Write-Host "[OK] 已精简多国语言包：移除 $removedLocales 个外语目录，仅保留 zh-CN / en-US" -ForegroundColor DarkGray
+
+    if (-not $SkipMusl) {
+        $installedTargets = & rustup target list --installed 2>$null
+        if ($LASTEXITCODE -eq 0 -and ($installedTargets -contains 'x86_64-unknown-linux-musl')) {
+            Invoke-Step 'Cross-platform core check (x86_64-unknown-linux-musl)' {
+                & cargo check -p campusnet-core --target x86_64-unknown-linux-musl
+            }
+        } else {
+            Write-Host '==> Skipping musl core check (target x86_64-unknown-linux-musl not installed)' -ForegroundColor Yellow
+        }
     }
 
-    $discoverScript = Join-Path $Root 'discover-portal.ps1'
-    if (Test-Path -LiteralPath $discoverScript) {
-        Copy-Item -LiteralPath $discoverScript -Destination (Join-Path $OutDir 'discover-portal.ps1') -Force
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-Step 'Cargo build (--release --bin campusnet)' {
+        & cargo build --release --bin campusnet
+    }
+    $sw.Stop()
+    Write-Host ("    Release compiled in {0:F2}s" -f $sw.Elapsed.TotalSeconds)
+
+    $stageDir = Join-Path $OutDir 'CampusNet'
+    if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+    $exeSrc = Join-Path $Root 'target\release\campusnet.exe'
+    $exeDst = Join-Path $stageDir 'CampusNet.exe'
+    Copy-Item -Path $exeSrc -Destination $exeDst -Force
+
+    $comDst = Join-Path $stageDir 'CampusNet.com'
+    $shimSrc = Join-Path $Root 'shim\campusnet_com.c'
+    Invoke-Step 'Compile CampusNet.com CUI shim (MinGW gcc)' {
+        & $Gcc -Os -s -municode -mconsole -Wall -Wextra $shimSrc -o $comDst
     }
 
-    $exe = Join-Path $OutDir 'CampusNet.exe'
-    if (-not (Test-Path -LiteralPath $exe)) { throw "未生成 $exe" }
-    $sizeMB = [math]::Round(((Get-ChildItem -LiteralPath $OutDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
-    Write-Host "[OK] 发布完成：$OutDir（总计 ${sizeMB} MB）" -ForegroundColor Green
-}
-finally {
+    $wv2Src = Resolve-WebView2Loader
+    $wv2Dst = Join-Path $stageDir 'WebView2Loader.dll'
+    Copy-Item -Path $wv2Src -Destination $wv2Dst -Force
+
+    # Create UTF-8 zip archive using .NET ZipFile with forward-slash entry names
+    $zipName = "CampusNet-$Version-win-x64.zip"
+    $zipPath = Join-Path $OutDir $zipName
+    if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
+    Write-Host ''
+    Write-Host "==> Packaging UTF-8 archive: $zipName" -ForegroundColor Cyan
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create, $utf8NoBom)
+    try {
+        foreach ($item in (Get-ChildItem -Path $stageDir -File | Sort-Object Name)) {
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $archive,
+                $item.FullName,
+                $item.Name,
+                [System.IO.Compression.CompressionLevel]::Optimal
+            ) | Out-Null
+        }
+    } finally {
+        $archive.Dispose()
+    }
+
+    # Write SHA256SUMS.txt (UTF-8 without BOM, LF line endings)
+    Write-Host '==> Generating SHA256SUMS.txt' -ForegroundColor Cyan
+    $sumTargets = @(
+        @{ Path = $zipPath; Label = $zipName },
+        @{ Path = $exeDst;  Label = 'CampusNet/CampusNet.exe' },
+        @{ Path = $comDst;  Label = 'CampusNet/CampusNet.com' },
+        @{ Path = $wv2Dst;  Label = 'CampusNet/WebView2Loader.dll' }
+    )
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($t in $sumTargets) {
+        $hash = (Get-FileHash -Path $t.Path -Algorithm SHA256).Hash.ToLowerInvariant()
+        $lines.Add("$hash  $($t.Label)")
+    }
+    $sumPath = Join-Path $OutDir 'SHA256SUMS.txt'
+    [System.IO.File]::WriteAllText($sumPath, ($lines -join "`n") + "`n", $utf8NoBom)
+
+    Write-Host ''
+    Write-Host 'Build complete:' -ForegroundColor Green
+    foreach ($p in @($exeDst, $comDst, $wv2Dst, $zipPath, $sumPath)) {
+        $fi = Get-Item $p
+        Write-Host ("  {0,-34} {1,10:N0} bytes ({2:F2} MB)" -f $fi.Name, $fi.Length, ($fi.Length / 1MB))
+    }
+} finally {
     Pop-Location
-    if ($testOut -and (Test-Path -LiteralPath $testOut)) {
-        try { Remove-Item -LiteralPath $testOut -Recurse -Force } catch { }
-    }
 }
