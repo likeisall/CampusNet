@@ -8,7 +8,9 @@ use halcyon_core::accounts::AccountInput;
 use halcyon_core::config::Config;
 use halcyon_core::diag;
 use halcyon_core::engine::{EngineStatus, LoginEngine, NoopNotifier};
-use halcyon_core::ipc::{IpcClient, IpcInfo};
+use halcyon_core::ipc::IpcClient;
+#[cfg(windows)]
+use halcyon_core::ipc::IpcInfo;
 use halcyon_core::logging::Logger;
 use halcyon_core::migrate;
 use halcyon_core::netaddr::NetAddrResolver;
@@ -244,7 +246,7 @@ fn cmd_open_window(data_dir: &Path, exe_path: &Path, is_panel: bool, flags: &Fla
     {
         let _ = (data_dir, exe_path, is_panel, flags);
         print_err(flags.json, "当前平台为无头版本，不支持桌面窗口（请使用 daemon --headless 与 CLI）");
-        return 1;
+        1
     }
     #[cfg(windows)]
     {

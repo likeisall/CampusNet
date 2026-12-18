@@ -42,6 +42,7 @@ pub struct DaemonOptions {
     pub data_dir: PathBuf,
     pub exe_path: PathBuf,
     pub is_service: bool,
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub headless: bool,
     pub open_ui_on_start: bool,
     pub allow_multi: bool,
@@ -159,6 +160,7 @@ impl ShutdownGate {
 }
 
 #[derive(Default)]
+#[cfg_attr(not(windows), allow(dead_code))]
 struct ChildSlots {
     panel_pid: Option<u32>,
     panel_closed_at: Option<Instant>,
