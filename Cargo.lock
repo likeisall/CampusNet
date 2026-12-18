@@ -986,7 +986,7 @@ dependencies = [
  "tao",
  "tray-icon",
  "url",
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
  "wry",
 ]
 

@@ -23,7 +23,7 @@ halcyon-core = { path = "../halcyon-core", features = ["unix-rustls"] }
 [target.'cfg(windows)'.dependencies]
 tao = "0.31"
 tray-icon = "0.19"
-windows-sys = { version = "0.59", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
