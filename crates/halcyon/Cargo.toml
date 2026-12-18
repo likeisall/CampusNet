@@ -21,7 +21,7 @@ url = "2"
 halcyon-core = { path = "../halcyon-core", features = ["unix-rustls"] }
 
 [target.'cfg(windows)'.dependencies]
-tao = "0.31"
+tao = "0.37"
 tray-icon = "0.19"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
