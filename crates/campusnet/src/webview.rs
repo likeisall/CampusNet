@@ -1,7 +1,9 @@
 #![cfg(windows)]
 
+use std::ffi::c_void;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::ptr;
 use std::time::{Duration, Instant};
 
 use campusnet_core::ipc::{IpcClient, IpcInfo};
@@ -10,13 +12,22 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Icon, Window, WindowBuilder};
-use windows_sys::Win32::Foundation::{COLORREF, HWND, POINT};
+use windows_sys::core::{GUID, HRESULT};
+use windows_sys::Win32::Foundation::{COLORREF, HWND, POINT, RPC_E_CHANGED_MODE, S_FALSE, S_OK};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows_sys::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::Shell::{
+    FileOpenDialog, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
+    SIGDN_FILESYSPATH,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, SetForegroundWindow, SetWindowLongW, SetWindowPos, GetWindowLongW,
     GWL_EXSTYLE, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER,
@@ -39,6 +50,7 @@ enum WinCmd {
     Ready,
     ResizePanel(f64),
     SetTheme(String),
+    PickFolder { auto_import: bool, initial: String },
     Close,
     OpenMain,
 }
@@ -106,7 +118,7 @@ pub fn run_window(
     let ipc_for_open = ipc.clone();
     let allowed_port = ipc.port;
 
-    let _webview = match WebViewBuilder::with_web_context(&mut web_ctx)
+    let webview = match WebViewBuilder::with_web_context(&mut web_ctx)
         .with_background_color(bg)
         .with_devtools(cfg!(debug_assertions))
         .with_url(&url)
@@ -134,6 +146,12 @@ pub fn run_window(
                 }
             } else if let Some(rest) = body.strip_prefix("theme:") {
                 let _ = proxy_ipc.send_event(WinCmd::SetTheme(rest.trim().to_string()));
+            } else if let Some(rest) = body.strip_prefix("pick-folder:") {
+                let (mode, initial) = rest.split_once(':').unwrap_or((rest, ""));
+                let _ = proxy_ipc.send_event(WinCmd::PickFolder {
+                    auto_import: mode.trim() == "import",
+                    initial: initial.trim().to_string(),
+                });
             }
         })
         .build(&window)
@@ -147,6 +165,8 @@ pub fn run_window(
             return;
         }
     };
+
+    let data_dir_owned = data_dir.to_path_buf();
 
     // Safety fallback: show window after 800ms even if ready message was somehow delayed
     // (Run 1 with empty WebView2 UDF takes ~510-540ms to reach ready).
@@ -184,6 +204,19 @@ pub fn run_window(
             Event::UserEvent(WinCmd::SetTheme(t)) => {
                 let d = resolve_dark(&t);
                 apply_dwm_style(hwnd, is_panel, d);
+            }
+            Event::UserEvent(WinCmd::PickFolder { auto_import, initial }) if !is_panel => {
+                let init_dir = resolve_initial_folder(&initial, &data_dir_owned);
+                let picked = pick_folder(hwnd, "选择旧版 CampusNet 所在文件夹", init_dir.as_deref());
+                let payload = serde_json::json!({
+                    "path": picked,
+                    "auto_import": auto_import,
+                });
+                if let Ok(js_arg) = serde_json::to_string(&payload) {
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__cnFolderPicked && window.__cnFolderPicked({js_arg});"
+                    ));
+                }
             }
             Event::UserEvent(WinCmd::Close) | Event::UserEvent(WinCmd::OpenMain) => {
                 *control_flow = ControlFlow::Exit;
@@ -361,4 +394,205 @@ fn cursor_pos() -> (i32, i32) {
     let mut pt = POINT { x: 0, y: 0 };
     unsafe { GetCursorPos(&mut pt) };
     (pt.x, pt.y)
+}
+
+fn resolve_initial_folder(initial: &str, data_dir: &Path) -> Option<PathBuf> {
+    if !initial.is_empty() {
+        let p = PathBuf::from(initial);
+        if p.is_dir() {
+            return Some(p);
+        }
+        if let Some(parent) = p.parent() {
+            if parent.is_dir() {
+                return Some(parent.to_path_buf());
+            }
+        }
+    }
+    data_dir.parent().filter(|p| p.is_dir()).map(Path::to_path_buf)
+}
+
+// ---- Native Windows modern folder picker (IFileOpenDialog + FOS_PICKFOLDERS) ----
+
+const IID_IFILE_DIALOG: GUID = GUID::from_u128(0x42f85136_db7e_439c_85f1_e4075d135fc8);
+const IID_ISHELL_ITEM: GUID = GUID::from_u128(0x43826d1e_e718_42ee_bc55_a1e261c37bfe);
+
+#[link(name = "shell32")]
+extern "system" {
+    fn SHCreateItemFromParsingName(
+        psz_path: *const u16,
+        pbc: *mut c_void,
+        riid: *const GUID,
+        ppv: *mut *mut c_void,
+    ) -> HRESULT;
+}
+
+#[repr(C)]
+#[allow(dead_code, non_snake_case)]
+struct IUnknownVtbl {
+    QueryInterface: unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+    AddRef: unsafe extern "system" fn(*mut c_void) -> u32,
+    Release: unsafe extern "system" fn(*mut c_void) -> u32,
+}
+
+#[repr(C)]
+#[allow(dead_code, non_snake_case)]
+struct IFileDialogVtbl {
+    base: IUnknownVtbl,
+    Show: unsafe extern "system" fn(*mut c_void, HWND) -> HRESULT,
+    SetFileTypes: usize,
+    SetFileTypeIndex: usize,
+    GetFileTypeIndex: usize,
+    Advise: usize,
+    Unadvise: usize,
+    SetOptions: unsafe extern "system" fn(*mut c_void, u32) -> HRESULT,
+    GetOptions: unsafe extern "system" fn(*mut c_void, *mut u32) -> HRESULT,
+    SetDefaultFolder: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    SetFolder: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    GetFolder: usize,
+    GetCurrentSelection: usize,
+    SetFileName: usize,
+    GetFileName: usize,
+    SetTitle: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
+    SetOkButtonLabel: unsafe extern "system" fn(*mut c_void, *const u16) -> HRESULT,
+    SetFileNameLabel: usize,
+    GetResult: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(dead_code, non_snake_case)]
+struct IShellItemVtbl {
+    base: IUnknownVtbl,
+    BindToHandler: usize,
+    GetParent: usize,
+    GetDisplayName: unsafe extern "system" fn(*mut c_void, i32, *mut *mut u16) -> HRESULT,
+}
+
+struct ComInitGuard(bool);
+impl Drop for ComInitGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+struct ComObj(*mut c_void);
+impl ComObj {
+    unsafe fn vtbl<T>(&self) -> &T {
+        let ptr = *(self.0 as *const *const T);
+        &*ptr
+    }
+}
+impl Drop for ComObj {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                let vtbl = *(self.0 as *const *const IUnknownVtbl);
+                ((*vtbl).Release)(self.0);
+            }
+        }
+    }
+}
+
+struct CoTaskMemStr(*mut u16);
+impl Drop for CoTaskMemStr {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { CoTaskMemFree(self.0 as *const c_void) };
+        }
+    }
+}
+
+fn pick_folder(owner: HWND, title: &str, initial_dir: Option<&Path>) -> Option<String> {
+    unsafe {
+        let hr_init = CoInitializeEx(
+            ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        );
+        let should_uninit = if hr_init == S_OK || hr_init == S_FALSE {
+            true
+        } else if hr_init == RPC_E_CHANGED_MODE {
+            false
+        } else {
+            return None;
+        };
+        let _com_guard = ComInitGuard(should_uninit);
+
+        let mut dlg_raw: *mut c_void = ptr::null_mut();
+        let hr = CoCreateInstance(
+            &FileOpenDialog,
+            ptr::null_mut(),
+            CLSCTX_INPROC_SERVER,
+            &IID_IFILE_DIALOG,
+            &mut dlg_raw,
+        );
+        if hr < 0 || dlg_raw.is_null() {
+            return None;
+        }
+        let dlg = ComObj(dlg_raw);
+        let vtbl = dlg.vtbl::<IFileDialogVtbl>();
+
+        let mut opts: u32 = 0;
+        let _ = (vtbl.GetOptions)(dlg.0, &mut opts);
+        let new_opts = opts
+            | FOS_PICKFOLDERS
+            | FOS_FORCEFILESYSTEM
+            | FOS_PATHMUSTEXIST
+            | FOS_NOCHANGEDIR;
+        if (vtbl.SetOptions)(dlg.0, new_opts) < 0 {
+            return None;
+        }
+
+        let w_title = security::to_wide(title);
+        let _ = (vtbl.SetTitle)(dlg.0, w_title.as_ptr());
+        let w_ok = security::to_wide("选择此文件夹");
+        let _ = (vtbl.SetOkButtonLabel)(dlg.0, w_ok.as_ptr());
+
+        if let Some(dir) = initial_dir {
+            let w_dir = security::to_wide(&dir.to_string_lossy());
+            let mut folder_raw: *mut c_void = ptr::null_mut();
+            if SHCreateItemFromParsingName(
+                w_dir.as_ptr(),
+                ptr::null_mut(),
+                &IID_ISHELL_ITEM,
+                &mut folder_raw,
+            ) >= 0
+                && !folder_raw.is_null()
+            {
+                let folder = ComObj(folder_raw);
+                let _ = (vtbl.SetFolder)(dlg.0, folder.0);
+            }
+        }
+
+        if (vtbl.Show)(dlg.0, owner) < 0 {
+            return None;
+        }
+
+        let mut item_raw: *mut c_void = ptr::null_mut();
+        if (vtbl.GetResult)(dlg.0, &mut item_raw) < 0 || item_raw.is_null() {
+            return None;
+        }
+        let item = ComObj(item_raw);
+        let item_vtbl = item.vtbl::<IShellItemVtbl>();
+
+        let mut path_ptr: *mut u16 = ptr::null_mut();
+        if (item_vtbl.GetDisplayName)(item.0, SIGDN_FILESYSPATH, &mut path_ptr) < 0
+            || path_ptr.is_null()
+        {
+            return None;
+        }
+        let _mem = CoTaskMemStr(path_ptr);
+
+        let mut len = 0usize;
+        while *path_ptr.add(len) != 0 {
+            len += 1;
+        }
+        let slice = std::slice::from_raw_parts(path_ptr, len);
+        let picked = String::from_utf16_lossy(slice).trim().to_string();
+        if picked.is_empty() {
+            None
+        } else {
+            Some(picked)
+        }
+    }
 }

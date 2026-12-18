@@ -1390,11 +1390,11 @@
       } catch (e) { toast(e.message); }
     });
 
-    $('migrateBtn').addEventListener('click', async () => {
-      const dir = $('migrateDir').value.trim();
-      if (!dir) { toast('请填写旧版目录路径'); return; }
+    async function runMigrate(dir) {
       const btn = $('migrateBtn');
+      const browseBtn = $('migrateBrowseBtn');
       btn.disabled = true;
+      if (browseBtn) browseBtn.disabled = true;
       try {
         const res = await api('/api/migrate', { method: 'POST', body: { from_dir: dir } });
         if (res.ok) {
@@ -1404,7 +1404,46 @@
           toast(res.error || '导入失败', 3200);
         }
       } catch (e) { toast(e.message); }
-      finally { btn.disabled = false; }
+      finally {
+        btn.disabled = false;
+        if (browseBtn) browseBtn.disabled = false;
+      }
+    }
+
+    const hasNativeHost = !!(window.ipc && typeof window.ipc.postMessage === 'function');
+    const browseBtn = $('migrateBrowseBtn');
+    if (browseBtn && hasNativeHost) {
+      browseBtn.hidden = false;
+      browseBtn.addEventListener('click', () => {
+        browseBtn.disabled = true;
+        $('migrateBtn').disabled = true;
+        postHost(`pick-folder:browse:${$('migrateDir').value.trim()}`);
+      });
+    }
+
+    window.__cnFolderPicked = async (res) => {
+      if (browseBtn) browseBtn.disabled = false;
+      $('migrateBtn').disabled = false;
+      if (!res || !res.path) return;
+      $('migrateDir').value = res.path;
+      if (res.auto_import) {
+        await runMigrate(res.path);
+      }
+    };
+
+    $('migrateBtn').addEventListener('click', async () => {
+      const dir = $('migrateDir').value.trim();
+      if (!dir) {
+        if (hasNativeHost) {
+          if (browseBtn) browseBtn.disabled = true;
+          $('migrateBtn').disabled = true;
+          postHost('pick-folder:import:');
+          return;
+        }
+        toast('请填写旧版目录路径');
+        return;
+      }
+      await runMigrate(dir);
     });
 
     $('diagRunBtn').addEventListener('click', async () => {
