@@ -9,6 +9,9 @@
       + minimal bottom-right semantic status dot/ring (16..64 seven sizes).
   assets/icons/{green,blue,yellow,red}.png
       Toast notification badges (128x128): obsidian tile + white kingfisher + corner glyph.
+  assets/icons/logo-{light,dark}.png
+      Theme-adaptive README hero emblems (256x256): frosted pearl tile + obsidian kingfisher
+      for light pages, deep obsidian tile + white kingfisher for dark pages.
 
 Usage:
   python tools/genicon.py
@@ -24,7 +27,7 @@ import struct
 from pathlib import Path
 from typing import Iterable, List, Tuple
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 Pt = Tuple[float, float]
 RGBA = Tuple[int, int, int, int]
@@ -275,6 +278,71 @@ def render_app_icon(size: int) -> Image.Image:
     return img.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def make_pearl_tile(dim: int) -> Image.Image:
+    """Soft frosted-pearl rounded tile with subtle ambient shadow for light-mode README hero."""
+    s = dim / 256.0
+    gdim = 128
+    gs = gdim / 256.0
+    c_top = hex_rgba("#FAFAFB")
+    c_mid = hex_rgba("#F2F3F6")
+    c_bot = hex_rgba("#E5E7EB")
+
+    grad_small = Image.new("RGBA", (gdim, gdim))
+    px = grad_small.load()
+    for py in range(gdim):
+        uy = (py + 0.5) / gs
+        t = max(0.0, min(1.0, (uy - 10.0) / 236.0))
+        if t <= 0.5:
+            base = lerp_c(c_top, c_mid, t / 0.5)
+        else:
+            base = lerp_c(c_mid, c_bot, (t - 0.5) / 0.5)
+        for px_i in range(gdim):
+            px[px_i, py] = base
+    grad = grad_small.resize((dim, dim), Image.Resampling.BILINEAR)
+
+    canvas = Image.new("RGBA", (dim, dim), (0, 0, 0, 0))
+
+    # Gentle bottom-biased ambient elevation shadow
+    sh = Image.new("RGBA", (dim, dim), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sh)
+    sd.rounded_rectangle([11 * s, 14 * s, 245 * s, 248 * s], radius=56 * s, fill=(0, 0, 0, 22))
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=4.5 * s))
+    canvas.alpha_composite(sh)
+
+    # Frosted rounded tile
+    mask = Image.new("L", (dim, dim), 0)
+    md = ImageDraw.Draw(mask)
+    md.rounded_rectangle([10 * s, 9 * s, 246 * s, 245 * s], radius=56 * s, fill=255)
+    tile = Image.new("RGBA", (dim, dim), (0, 0, 0, 0))
+    tile.paste(grad, (0, 0), mask)
+
+    # Whisper-crisp hairline outline so the top edge separates cleanly on pure white pages
+    rim = Image.new("RGBA", (dim, dim), (0, 0, 0, 0))
+    rd = ImageDraw.Draw(rim)
+    rd.rounded_rectangle(
+        [11 * s, 10 * s, 245 * s, 244 * s],
+        radius=55 * s,
+        outline=(0, 0, 0, 24),
+        width=max(1, int(round(2.0 * s))),
+    )
+    tile.alpha_composite(rim)
+    canvas.alpha_composite(tile)
+    return canvas
+
+
+def render_readme_logo(size: int = 256, dark: bool = False) -> Image.Image:
+    """Theme-adaptive README hero logo matching the canonical Halcyon kingfisher."""
+    if dark:
+        return render_app_icon(size)
+    work = max(512, size * 2)
+    img = make_pearl_tile(work)
+    fg_mask = make_kingfisher_mask(work, scale_k=0.88, dx=-3.0, dy=3.0, bold=False)
+    fg = Image.new("RGBA", (work, work), (0, 0, 0, 0))
+    fg.paste(hex_rgba("#18181B"), (0, 0), fg_mask)
+    img.alpha_composite(fg)
+    return img.resize((size, size), Image.Resampling.LANCZOS)
+
+
 def render_toast_badge(badge_hex: str, glyph: str, size: int = 128) -> Image.Image:
     work = 512
     s = work / 256.0
@@ -500,6 +568,12 @@ def main() -> None:
     app_data = build_ico(app_frames)
     app_dst.write_bytes(app_data)
     print(f"generated {app_dst.as_posix():<44} {len(app_data):7d} B")
+
+    for logo_name, is_dark in [("logo-light.png", False), ("logo-dark.png", True)]:
+        logo_dst = out_dir / logo_name
+        logo_data = encode_png(render_readme_logo(256, dark=is_dark))
+        logo_dst.write_bytes(logo_data)
+        print(f"generated {logo_dst.as_posix():<44} {len(logo_data):7d} B")
 
     if args.preview:
         render_preview_sheet(Path(args.preview))
