@@ -1,0 +1,50 @@
+name: 问题反馈（Bug）
+description: 报告程序异常、无法登录、界面显示或托盘/服务问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Halcyon 版本
+      placeholder: 例如：v3.0.0（可在 设置 → 迁移与诊断 查看）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: env
+    attributes:
+      label: 系统与运行形态
+      options:
+        - Windows 11 · 安装版（setup.exe）
+        - Windows 11 · 便携版（portable.zip）
+        - Windows 10 · 安装版（setup.exe）
+        - Windows 10 · 便携版（portable.zip）
+        - Linux 无头版
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 运行模式
+      options:
+        - 默认用户模式
+        - Windows 系统服务模式（HalcyonService）
+        - 纯命令行 / 无头守护
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 问题描述与复现步骤
+      placeholder: 1. 打开……\n2. 点击……\n3. 预期结果 vs 实际结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或脱敏诊断包（可选，建议附带）
+      description: 请勿粘贴真实密码与学号；可使用「设置 → 迁移与诊断 → 导出脱敏包」。

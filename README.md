@@ -25,6 +25,7 @@
 
 - **安装版（推荐）**：下载 `Halcyon-<version>-win-x64-setup.exe`，双击一路下一步即可安装到当前用户目录（`%LocalAppData%\Programs\Halcyon`，无需管理员权限），自动创建开始菜单/桌面快捷方式并支持系统「设置 → 应用」卸载；后续直接运行新版安装包即可覆盖升级且保留配置与账号。
 - **便携免安装版**：下载 `Halcyon-<version>-win-x64-portable.zip`，解压到**普通权限的固定目录**（如 `D:\Apps\Halcyon\`，勿放临时或低权限沙箱目录），保持 `Halcyon.exe`、`Halcyon.com`、`WebView2Loader.dll` 同目录，双击 `Halcyon.exe` 运行。
+- **Linux 无头版**：下载 `halcyon-<version>-linux-x64.tar.gz`，解压后直接通过 `./halcyon daemon --headless` 与 CLI 使用。
 
 **SmartScreen 放行**：个人开源发行包未购买商业签名证书，首次运行如遇系统拦截，可先核对 Release 附带的 `SHA256SUMS.txt`：
 ```powershell

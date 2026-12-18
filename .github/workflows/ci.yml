@@ -1,0 +1,186 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - v3-rust
+      - main
+  pull_request:
+    branches:
+      - v3-rust
+      - main
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    name: Frontend, Installer & Privacy Guard
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: JS syntax check (node --check)
+        run: node --check web/app.js
+
+      - name: DOM ID, Installer BOM, Preset & Privacy Audit
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re, subprocess, sys
+
+          # 1. Verify all static $('id') references in web/app.js exist in web/index.html
+          html = pathlib.Path('web/index.html').read_text(encoding='utf-8')
+          js = pathlib.Path('web/app.js').read_text(encoding='utf-8')
+          html_ids = set(re.findall(r'\bid="([^"]+)"', html))
+          js_ids = (
+              set(re.findall(r"\$\('([A-Za-z0-9_-]+)'\)", js))
+              | set(re.findall(r'getElementById\("([A-Za-z0-9_-]+)"\)', js))
+              | set(re.findall(r"getElementById\('([A-Za-z0-9_-]+)'\)", js))
+          )
+          dynamic_allowed = {'discApplyBtn', 'discExportBtn'}
+          missing = sorted((js_ids - html_ids) - dynamic_allowed)
+          if missing:
+              sys.exit(f'Missing static DOM IDs in web/index.html: {missing}')
+          print(f'[OK] DOM IDs verified ({len(js_ids)} refs -> {len(html_ids)} HTML IDs)')
+
+          # 2. Verify schools.json schema, unique IDs, and tust keeps portal_host empty
+          schools = json.loads(pathlib.Path('assets/presets/schools.json').read_text(encoding='utf-8'))
+          seen = set()
+          valid_protos = {'eportal', 'eportal_legacy', 'acsetting', 'drcom'}
+          for s in schools:
+              sid = s.get('id', '')
+              assert sid and sid not in seen, f'Invalid or duplicate preset id: {sid!r}'
+              seen.add(sid)
+              assert s.get('protocol') in valid_protos, f'Invalid protocol in {sid}: {s.get("protocol")!r}'
+              if sid == 'tust':
+                  assert s.get('portal_host', '') == '', 'tust preset must keep portal_host empty'
+          print(f'[OK] Presets verified ({len(schools)} entries)')
+
+          # 3. Verify Inno Setup UTF-8 BOM (prevents Chinese UI mojibake)
+          for p in ('installer/halcyon.iss', 'installer/ChineseSimplified.isl'):
+              raw = pathlib.Path(p).read_bytes()
+              assert raw.startswith(b'\xef\xbb\xbf'), f'{p} must be UTF-8 with BOM for Inno Setup 6'
+          print('[OK] Installer UTF-8 BOM verified')
+
+          # 4. Verify no tracked credential/runtime files or leaked secrets
+          tracked = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
+          forbidden_names = {'accounts.txt', 'service-accounts.txt', '.ipc.json', 'halcyon.log'}
+          bad_files = [f for f in tracked if pathlib.Path(f).name in forbidden_names]
+          assert not bad_files, f'Forbidden runtime/secret files tracked: {bad_files}'
+
+          leak_patterns = [
+              (r'dpapi(?:-lm)?:[A-Za-z0-9+/=]{24,}', 'Real DPAPI ciphertext'),
+              (r'[A-Za-z]:\\Users\\[^\\\s]+\\', 'Local Windows user path'),
+              (r'D:\\ALL_Project', 'Local workspace path'),
+          ]
+          for pat, desc in leak_patterns:
+              proc = subprocess.run(
+                  [
+                      'git', 'grep', '-n', '-E', pat, '--',
+                      ':!crates/halcyon-core/tests',
+                      ':!.github/workflows/ci.yml',
+                  ],
+                  capture_output=True, text=True,
+              )
+              if proc.returncode == 0 and proc.stdout.strip():
+                  sys.exit(f'Privacy leak detected ({desc}):\n{proc.stdout}')
+          print('[OK] Privacy & secret scan passed (0 leaks)')
+          PY
+
+  linux:
+    name: Linux Headless (clippy + test + release)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Cargo test
+        run: cargo test --workspace
+
+      - name: Release build & smoke test
+        run: |
+          cargo build --release --bin halcyon
+          ./target/release/halcyon version --json
+
+  windows:
+    name: Windows Full Build (clippy + test + musl + setup.exe)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust (x86_64-pc-windows-gnu)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-x86_64-pc-windows-gnu
+          targets: x86_64-pc-windows-gnu,x86_64-unknown-linux-musl
+          components: clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Ensure MinGW64 & Inno Setup on PATH
+        shell: pwsh
+        run: |
+          foreach ($dir in @(
+            'C:\msys64\mingw64\bin',
+            'C:\ProgramData\mingw64\mingw64\bin',
+            'C:\Program Files (x86)\Inno Setup 6',
+            'C:\Program Files\Inno Setup 6'
+          )) {
+            if (Test-Path $dir) {
+              Add-Content -Path $env:GITHUB_PATH -Value $dir
+              $env:PATH = "$dir;$env:PATH"
+            }
+          }
+          gcc --version | Select-Object -First 1
+          windres --version | Select-Object -First 1
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup --no-progress -y
+            Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files (x86)\Inno Setup 6'
+          }
+
+      - name: Run full build.ps1 pipeline
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+
+      - name: Verify CLI shim & SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          & .\dist\Halcyon\Halcyon.com version --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content .\dist\SHA256SUMS.txt | ForEach-Object {
+            if ($_ -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+              $expected = $matches[1].ToLower()
+              $rel = $matches[2].Trim()
+              $p = Join-Path .\dist $rel
+              if (-not (Test-Path $p)) { $p = Join-Path .\dist\Halcyon $rel }
+              $actual = (Get-FileHash -Algorithm SHA256 $p).Hash.ToLower()
+              if ($actual -ne $expected) { throw "SHA256 mismatch for $rel" }
+              Write-Host "MATCH  $rel"
+            }
+          }

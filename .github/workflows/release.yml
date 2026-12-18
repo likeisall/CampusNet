@@ -65,39 +65,100 @@ jobs:
 
       - name: Build, test, and package (setup.exe + portable.zip)
         shell: pwsh
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
-      - name: Upload workflow artifacts
+      - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: halcyon-win-x64
+          name: release-windows
           path: |
             dist/Halcyon-*-win-x64-setup.exe
             dist/Halcyon-*-win-x64-portable.zip
             dist/SHA256SUMS.txt
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
+  build-linux:
+    name: Build Linux Headless (linux-x64.tar.gz)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy & test
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: Build & package headless binary
+        run: |
+          VERSION=$(python3 -c 'import pathlib,re; print(re.search(r"(?m)^\s*version\s*=\s*\"([^\"]+)\"", pathlib.Path("Cargo.toml").read_text()).group(1))')
+          cargo build --release --bin halcyon
+          ./target/release/halcyon version --json
+          mkdir -p dist-linux
+          tar -C target/release -czf "dist-linux/halcyon-${VERSION}-linux-x64.tar.gz" halcyon
+          ls -lh dist-linux/
+
+      - name: Upload Linux release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist-linux/halcyon-*-linux-x64.tar.gz
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-windows, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: release-out
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-linux
+          path: release-out
+
+      - name: Merge unified SHA256SUMS.txt
+        run: |
+          cd release-out
+          mv SHA256SUMS.txt SHA256SUMS.win.txt
+          {
+            grep -E 'Halcyon-.*-win-x64-(setup\.exe|portable\.zip)$' SHA256SUMS.win.txt
+            sha256sum halcyon-*-linux-x64.tar.gz
+            grep -E 'Halcyon/' SHA256SUMS.win.txt
+          } > SHA256SUMS.txt
+          rm -f SHA256SUMS.win.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          $setup = (Get-Item dist\Halcyon-*-win-x64-setup.exe).FullName
-          $zip   = (Get-Item dist\Halcyon-*-win-x64-portable.zip).FullName
-          $sums  = (Get-Item dist\SHA256SUMS.txt).FullName
-
-          $exists = $false
-          gh release view $tag --repo ${{ github.repository }} *> $null
-          if ($LASTEXITCODE -eq 0) { $exists = $true }
-
-          if ($exists) {
-            gh release upload $tag $setup $zip $sums --clobber --repo ${{ github.repository }}
-          } else {
-            gh release create $tag $setup $zip $sums `
-              --repo ${{ github.repository }} `
-              --title "Halcyon $tag" `
+          TAG="${{ github.ref_name }}"
+          FILES=(
+            release-out/Halcyon-*-win-x64-setup.exe
+            release-out/Halcyon-*-win-x64-portable.zip
+            release-out/halcyon-*-linux-x64.tar.gz
+            release-out/SHA256SUMS.txt
+          )
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              --repo "${{ github.repository }}" \
+              --title "Halcyon $TAG" \
               --generate-notes
-          }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          fi

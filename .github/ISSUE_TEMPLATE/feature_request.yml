@@ -1,0 +1,20 @@
+name: 功能建议
+description: 提出新功能、体验优化或界面改进想法
+title: "[建议] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      placeholder: 描述你在使用 Halcyon 时遇到的不便或想解决的场景……
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的解决方案
+      placeholder: 你希望 Halcyon 怎么做？
+    validations:
+      required: true

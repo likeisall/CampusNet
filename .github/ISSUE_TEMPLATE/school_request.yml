@@ -1,0 +1,54 @@
+name: 申请适配新高校
+description: 我的学校尚未在预设表中，或自动探测提示「暂未内置」
+title: "[高校适配] "
+labels: ["school-preset"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请注意**切勿粘贴明文密码、真实学号或姓名**。
+        强烈建议在 Halcyon 的 **设置 → 迁移与诊断 → 导出脱敏包**（或命令行 `.\Halcyon diag --export`）生成脱敏诊断文件并附在下方，文件已自动抹除敏感信息。
+
+  - type: input
+    id: school
+    attributes:
+      label: 高校全称与校区
+      placeholder: 例如：XX 大学（南校区 / 宿舍区）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: vendor
+    attributes:
+      label: 认证系统类型（可从网页登录页标题或探测结果判断）
+      options:
+        - Dr.COM / 城市热点（ePortal / ACSetting / 经典）
+        - 华为 ePortal
+        - 深澜 Srun
+        - 锐捷 ePortal
+        - 其他 / 不确定
+    validations:
+      required: true
+
+  - type: input
+    id: carriers
+    attributes:
+      label: 是否需要区分运营商 / 账号后缀？
+      placeholder: 例如：校园网无后缀，联通 @unicom，移动 @cmcc，电信 @telecom
+
+  - type: textarea
+    id: diag
+    attributes:
+      label: 脱敏诊断包或探测结果
+      description: 可直接将导出的 `halcyon-diag-*.json` 拖入此处，或粘贴「自动探测门户」的提示内容（已确认不含密码与学号）。
+      placeholder: 在此拖入脱敏诊断 JSON 或粘贴探测说明……
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私确认
+      options:
+        - label: 我已确认提交内容不包含真实密码、DPAPI 密文或个人学号/姓名
+          required: true

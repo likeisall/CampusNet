@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 查看使用教程与兼容高校表
+    url: https://github.com/likeisall/Halcyon#readme
+    about: 提问前可先查阅 README 中的快速配置教程与内置 33+ 所高校列表
