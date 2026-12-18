@@ -62,10 +62,40 @@ pub fn resolve_data_dir(explicit: Option<&Path>) -> PathBuf {
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(parent) = exe.parent() {
+            #[cfg(windows)]
+            if is_under_program_files(parent) {
+                if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+                    let p = PathBuf::from(local_app_data).join("Halcyon");
+                    if !p.as_os_str().is_empty() {
+                        return p;
+                    }
+                }
+            }
             return parent.to_path_buf();
         }
     }
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+#[cfg(windows)]
+fn is_under_program_files(dir: &Path) -> bool {
+    let dir_low = dir.to_string_lossy().to_ascii_lowercase();
+    for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
+        if let Some(pf) = std::env::var_os(var) {
+            let pf_low = PathBuf::from(pf)
+                .to_string_lossy()
+                .trim_end_matches(['\\', '/'])
+                .to_ascii_lowercase();
+            if !pf_low.is_empty()
+                && (dir_low == pf_low
+                    || dir_low.starts_with(&format!("{pf_low}\\"))
+                    || dir_low.starts_with(&format!("{pf_low}/")))
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub fn current_exe_path() -> PathBuf {

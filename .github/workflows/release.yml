@@ -1,0 +1,103 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows (setup.exe + portable.zip)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust (x86_64-pc-windows-gnu)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-x86_64-pc-windows-gnu
+          targets: x86_64-pc-windows-gnu,x86_64-unknown-linux-musl
+          components: clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Ensure MinGW64 & Inno Setup on PATH
+        shell: pwsh
+        run: |
+          foreach ($dir in @(
+            'C:\msys64\mingw64\bin',
+            'C:\ProgramData\mingw64\mingw64\bin',
+            'C:\Program Files (x86)\Inno Setup 6',
+            'C:\Program Files\Inno Setup 6'
+          )) {
+            if (Test-Path $dir) {
+              Add-Content -Path $env:GITHUB_PATH -Value $dir
+              $env:PATH = "$dir;$env:PATH"
+            }
+          }
+          gcc --version | Select-Object -First 1
+          windres --version | Select-Object -First 1
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup --no-progress -y
+            Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files (x86)\Inno Setup 6'
+          }
+
+      - name: Verify tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tagVer = "${{ github.ref_name }}".TrimStart('v')
+          $toml = Get-Content Cargo.toml -Raw -Encoding UTF8
+          $m = [regex]::Match($toml, '(?m)^\s*version\s*=\s*"([^"]+)"')
+          if (-not $m.Success) { throw 'Cannot parse workspace version from Cargo.toml' }
+          $cargoVer = $m.Groups[1].Value
+          if ($tagVer -ne $cargoVer) {
+            throw "Tag version ($tagVer) does not match Cargo.toml version ($cargoVer)"
+          }
+          Write-Host "Version verified: v$cargoVer"
+
+      - name: Build, test, and package (setup.exe + portable.zip)
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: halcyon-win-x64
+          path: |
+            dist/Halcyon-*-win-x64-setup.exe
+            dist/Halcyon-*-win-x64-portable.zip
+            dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $setup = (Get-Item dist\Halcyon-*-win-x64-setup.exe).FullName
+          $zip   = (Get-Item dist\Halcyon-*-win-x64-portable.zip).FullName
+          $sums  = (Get-Item dist\SHA256SUMS.txt).FullName
+
+          $exists = $false
+          gh release view $tag --repo ${{ github.repository }} *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          if ($exists) {
+            gh release upload $tag $setup $zip $sums --clobber --repo ${{ github.repository }}
+          } else {
+            gh release create $tag $setup $zip $sums `
+              --repo ${{ github.repository }} `
+              --title "Halcyon $tag" `
+              --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

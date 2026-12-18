@@ -1,6 +1,6 @@
 # Halcyon v3 Windows release build script (PowerShell 5.1+ compatible).
 # Pipeline: clippy -> test -> linux-musl core check -> release build ->
-#           Halcyon.com shim -> WebView2Loader.dll -> UTF-8 zip -> SHA256SUMS.txt
+#           Halcyon.com shim -> WebView2Loader.dll -> portable zip -> Inno Setup exe -> SHA256SUMS.txt
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
@@ -12,11 +12,13 @@ param(
     [string]$CargoHome = '',
     [string]$Gcc = 'gcc',
     [string]$WebView2LoaderDll = '',
+    [string]$Iscc = '',
     [string]$TempDir = '',
     [switch]$SkipClippy,
     [switch]$SkipTests,
     [switch]$SkipMusl,
-    [switch]$SkipJsCheck
+    [switch]$SkipJsCheck,
+    [switch]$SkipInstaller
 )
 
 $ErrorActionPreference = 'Stop'
@@ -76,6 +78,28 @@ function Resolve-WebView2Loader {
         if ($found) { return $found.FullName }
     }
     throw 'Unable to locate x64 WebView2Loader.dll in CARGO_HOME registry cache; pass -WebView2LoaderDll <path>.'
+}
+
+# Locate Inno Setup compiler (ISCC.exe) if available
+function Resolve-Iscc {
+    if ($Iscc) {
+        if (-not (Test-Path $Iscc)) {
+            throw "ISCC.exe not found: $Iscc"
+        }
+        return (Resolve-Path $Iscc).Path
+    }
+    $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @(
+        (Join-Path (Split-Path -Parent $Root) '_Tools\inno6\ISCC.exe'),
+        'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+        'C:\Program Files\Inno Setup 6\ISCC.exe',
+        (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
+    )
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path $c)) { return (Resolve-Path $c).Path }
+    }
+    return ''
 }
 
 Push-Location $Root
@@ -139,12 +163,12 @@ try {
     $wv2Dst = Join-Path $stageDir 'WebView2Loader.dll'
     Copy-Item -Path $wv2Src -Destination $wv2Dst -Force
 
-    # Create UTF-8 zip archive using .NET ZipFile with forward-slash entry names
-    $zipName = "Halcyon-$Version-win-x64.zip"
+    # Create UTF-8 portable zip archive using .NET ZipFile with forward-slash entry names
+    $zipName = "Halcyon-$Version-win-x64-portable.zip"
     $zipPath = Join-Path $OutDir $zipName
     if (Test-Path $zipPath) { Remove-Item -Path $zipPath -Force }
     Write-Host ''
-    Write-Host "==> Packaging UTF-8 archive: $zipName" -ForegroundColor Cyan
+    Write-Host "==> Packaging UTF-8 portable archive: $zipName" -ForegroundColor Cyan
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -162,14 +186,34 @@ try {
         $archive.Dispose()
     }
 
+    # Compile Windows Inno Setup installer (.exe) if ISCC.exe is available
+    $setupName = "Halcyon-$Version-win-x64-setup.exe"
+    $setupPath = Join-Path $OutDir $setupName
+    $builtSetup = $false
+    if (-not $SkipInstaller) {
+        $isccExe = Resolve-Iscc
+        $issFile = Join-Path $Root 'installer\halcyon.iss'
+        if ($isccExe -and (Test-Path $issFile)) {
+            if (Test-Path $setupPath) { Remove-Item -Path $setupPath -Force }
+            Invoke-Step "Compile Inno Setup installer ($setupName)" {
+                & $isccExe /Qp "/DMyAppVersion=$Version" "/DStageDir=$stageDir" "/DOutDir=$OutDir" $issFile
+            }
+            $builtSetup = Test-Path $setupPath
+        } else {
+            Write-Host '==> Skipping installer build (ISCC.exe not found; pass -Iscc <path> or install Inno Setup 6)' -ForegroundColor Yellow
+        }
+    }
+
     # Write SHA256SUMS.txt (UTF-8 without BOM, LF line endings)
     Write-Host '==> Generating SHA256SUMS.txt' -ForegroundColor Cyan
-    $sumTargets = @(
-        @{ Path = $zipPath; Label = $zipName },
-        @{ Path = $exeDst;  Label = 'Halcyon/Halcyon.exe' },
-        @{ Path = $comDst;  Label = 'Halcyon/Halcyon.com' },
-        @{ Path = $wv2Dst;  Label = 'Halcyon/WebView2Loader.dll' }
-    )
+    $sumTargets = New-Object System.Collections.Generic.List[hashtable]
+    if ($builtSetup) {
+        $sumTargets.Add(@{ Path = $setupPath; Label = $setupName })
+    }
+    $sumTargets.Add(@{ Path = $zipPath; Label = $zipName })
+    $sumTargets.Add(@{ Path = $exeDst;  Label = 'Halcyon/Halcyon.exe' })
+    $sumTargets.Add(@{ Path = $comDst;  Label = 'Halcyon/Halcyon.com' })
+    $sumTargets.Add(@{ Path = $wv2Dst;  Label = 'Halcyon/WebView2Loader.dll' })
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($t in $sumTargets) {
         $hash = (Get-FileHash -Path $t.Path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -180,9 +224,16 @@ try {
 
     Write-Host ''
     Write-Host 'Build complete:' -ForegroundColor Green
-    foreach ($p in @($exeDst, $comDst, $wv2Dst, $zipPath, $sumPath)) {
+    $summaryFiles = New-Object System.Collections.Generic.List[string]
+    $summaryFiles.Add($exeDst)
+    $summaryFiles.Add($comDst)
+    $summaryFiles.Add($wv2Dst)
+    if ($builtSetup) { $summaryFiles.Add($setupPath) }
+    $summaryFiles.Add($zipPath)
+    $summaryFiles.Add($sumPath)
+    foreach ($p in $summaryFiles) {
         $fi = Get-Item $p
-        Write-Host ("  {0,-34} {1,10:N0} bytes ({2:F2} MB)" -f $fi.Name, $fi.Length, ($fi.Length / 1MB))
+        Write-Host ("  {0,-38} {1,10:N0} bytes ({2:F2} MB)" -f $fi.Name, $fi.Length, ($fi.Length / 1MB))
     }
 } finally {
     Pop-Location

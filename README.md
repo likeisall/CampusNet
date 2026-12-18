@@ -21,14 +21,17 @@
 
 ### 1. 下载与启动
 
-1. 前往 Releases 下载 `Halcyon-<version>-win-x64.zip`，解压到**普通权限的固定目录**（如 `D:\Apps\Halcyon\`，请勿放在临时或低权限沙箱目录），保持 `Halcyon.exe`、`Halcyon.com`、`WebView2Loader.dll` 三个文件在同一目录。
-2. 双击 `Halcyon.exe` 启动后台守护并打开主窗口（Windows 11 默认内置 WebView2 Runtime）。
-3. **SmartScreen 放行**：个人开源发行包未购买商业签名证书，首次运行如遇系统拦截，可先核对 Release 附带的 `SHA256SUMS.txt`：
-   ```powershell
-   Get-FileHash .\Halcyon-3.0.0-win-x64.zip -Algorithm SHA256
-   Get-Content .\SHA256SUMS.txt
-   ```
-   确认哈希一致后，点击弹窗中的 **更多信息 → 仍要运行**。
+前往 Releases 按需选择任意一种（Windows 11 默认内置 WebView2 Runtime）：
+
+- **安装版（推荐）**：下载 `Halcyon-<version>-win-x64-setup.exe`，双击一路下一步即可安装到当前用户目录（`%LocalAppData%\Programs\Halcyon`，无需管理员权限），自动创建开始菜单/桌面快捷方式并支持系统「设置 → 应用」卸载；后续直接运行新版安装包即可覆盖升级且保留配置与账号。
+- **便携免安装版**：下载 `Halcyon-<version>-win-x64-portable.zip`，解压到**普通权限的固定目录**（如 `D:\Apps\Halcyon\`，勿放临时或低权限沙箱目录），保持 `Halcyon.exe`、`Halcyon.com`、`WebView2Loader.dll` 同目录，双击 `Halcyon.exe` 运行。
+
+**SmartScreen 放行**：个人开源发行包未购买商业签名证书，首次运行如遇系统拦截，可先核对 Release 附带的 `SHA256SUMS.txt`：
+```powershell
+Get-FileHash .\Halcyon-3.0.0-win-x64-setup.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
+确认哈希一致后，点击弹窗中的 **更多信息 → 仍要运行**。
 
 ### 2. 配置校园网门户
 
@@ -148,7 +151,7 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-构建产物输出至 `dist/`（含 `Halcyon\`、`Halcyon-<version>-win-x64.zip` 与 `SHA256SUMS.txt`）。
+构建产物输出至 `dist/`（含 `Halcyon\`、`Halcyon-<version>-win-x64-setup.exe`（需 Inno Setup 6）、`Halcyon-<version>-win-x64-portable.zip` 与 `SHA256SUMS.txt`）。
 
 ### Linux / 路由器无头版
 
