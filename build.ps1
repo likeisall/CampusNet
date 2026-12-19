@@ -200,7 +200,7 @@ try {
             }
             $builtSetup = Test-Path $setupPath
         } else {
-            Write-Host '==> Skipping installer build (ISCC.exe not found; pass -Iscc <path> or install Inno Setup 6)' -ForegroundColor Yellow
+            throw 'ISCC.exe not found; install Inno Setup 6, pass -Iscc <path>, or pass -SkipInstaller.'
         }
     }
 
