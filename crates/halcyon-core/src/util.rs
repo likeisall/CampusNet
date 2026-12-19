@@ -102,16 +102,41 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+pub fn starts_with_ascii_ci(s: &str, prefix: &str) -> bool {
+    let sb = s.as_bytes();
+    let pb = prefix.as_bytes();
+    sb.len() >= pb.len() && sb[..pb.len()].eq_ignore_ascii_case(pb)
+}
+
+pub fn strip_prefix_ascii_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    if starts_with_ascii_ci(s, prefix) {
+        Some(&s[prefix.len()..])
+    } else {
+        None
+    }
+}
+
 pub fn sanitize_secrets(input: &str) -> String {
     static PARAM_RE: OnceLock<Regex> = OnceLock::new();
+    static JSON_PWD_RE: OnceLock<Regex> = OnceLock::new();
+    static BEARER_RE: OnceLock<Regex> = OnceLock::new();
     static DPAPI_RE: OnceLock<Regex> = OnceLock::new();
     let param_re = PARAM_RE.get_or_init(|| {
-        Regex::new(r#"(?i)\b((?:user_)?password|upass|passwd|pwd)=[^&\s"'<>]*"#).unwrap()
+        Regex::new(r#"(?i)((?:user_|old_|new_)?password|upass|passwd|pwd|token)=[^&\s"'<>]*"#)
+            .unwrap()
     });
+    let json_pwd_re = JSON_PWD_RE.get_or_init(|| {
+        Regex::new(r#"(?i)("(?:user_|old_|new_)?(?:password|upass|passwd|pwd|token)"\s*:\s*")[^"]*(")"#)
+            .unwrap()
+    });
+    let bearer_re =
+        BEARER_RE.get_or_init(|| Regex::new(r#"(?i)(bearer\s+)[A-Za-z0-9._\-+/=]+"#).unwrap());
     let dpapi_re =
         DPAPI_RE.get_or_init(|| Regex::new(r"(?i)dpapi(?:-lm)?:[A-Za-z0-9+/=]{6,}").unwrap());
     let step1 = param_re.replace_all(input, "${1}=***");
-    dpapi_re.replace_all(&step1, "dpapi:***").into_owned()
+    let step2 = json_pwd_re.replace_all(&step1, "${1}***${2}");
+    let step3 = bearer_re.replace_all(&step2, "${1}***");
+    dpapi_re.replace_all(&step3, "dpapi:***").into_owned()
 }
 
 pub fn decode_utf8_or_gbk(bytes: &[u8]) -> String {
@@ -170,8 +195,10 @@ pub fn extract_charset(content_type: Option<&str>) -> Option<String> {
     let ct = content_type?;
     for part in ct.split(';').skip(1) {
         let p = part.trim();
-        if p.len() > 8 && p[..8].eq_ignore_ascii_case("charset=") {
-            return Some(p[8..].trim().trim_matches('"').to_string());
+        if let Some(val) = strip_prefix_ascii_ci(p, "charset=") {
+            if !val.is_empty() {
+                return Some(val.trim().trim_matches('"').to_string());
+            }
         }
     }
     None
@@ -303,8 +330,7 @@ pub fn atomic_write(
     let tmp_path = path.with_file_name(format!("{file_name}.{}.tmp", random_hex(6)));
     {
         let mut f = OpenOptions::new()
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .write(true)
             .open(&tmp_path)?;
         f.write_all(data)?;
@@ -319,11 +345,27 @@ pub fn atomic_write(
             Ok(()) => return Ok(()),
             Err(e) => {
                 // On Windows, fs::rename may fail if dst exists with certain flags/locks.
+                // Move the existing file aside to a backup rather than deleting it outright,
+                // so a failed second rename can roll back without losing both copies.
                 #[cfg(windows)]
                 if path.exists() {
-                    let _ = fs::remove_file(path);
-                    if fs::rename(&tmp_path, path).is_ok() {
-                        return Ok(());
+                    let bak_path =
+                        path.with_file_name(format!("{file_name}.{}.bak", random_hex(6)));
+                    if fs::rename(path, &bak_path).is_ok() {
+                        match fs::rename(&tmp_path, path) {
+                            Ok(()) => {
+                                let _ = fs::remove_file(&bak_path);
+                                return Ok(());
+                            }
+                            Err(e2) => {
+                                let _ = fs::rename(&bak_path, path);
+                                last_err = Some(e2);
+                                if attempt < 2 {
+                                    std::thread::sleep(Duration::from_millis(30));
+                                }
+                                continue;
+                            }
+                        }
                     }
                 }
                 last_err = Some(e);

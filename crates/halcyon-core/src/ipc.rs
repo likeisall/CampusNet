@@ -287,12 +287,10 @@ fn is_authorized(req: &HttpRequest, expected: &str) -> bool {
         return false;
     }
     if let Some(auth) = req.headers.get("authorization") {
-        let trimmed = auth.trim();
-        if trimmed.len() > 7
-            && trimmed[..7].eq_ignore_ascii_case("bearer ")
-            && constant_time_eq(trimmed[7..].trim().as_bytes(), expected.as_bytes())
-        {
-            return true;
+        if let Some(token) = crate::util::strip_prefix_ascii_ci(auth.trim(), "bearer ") {
+            if !token.is_empty() && constant_time_eq(token.trim().as_bytes(), expected.as_bytes()) {
+                return true;
+            }
         }
     }
     if let Some(hdr) = req

@@ -5,16 +5,14 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::util::{atomic_write, decode_text_bytes};
+use crate::util::{atomic_write, decode_text_bytes, starts_with_ascii_ci};
 
 pub const DPAPI_USER_PREFIX: &str = "dpapi:";
 pub const DPAPI_MACHINE_PREFIX: &str = "dpapi-lm:";
 
 pub trait PasswordProtector: Send + Sync {
     fn is_protected(&self, stored: &str) -> bool {
-        let t = stored.trim_start();
-        t.len() >= DPAPI_USER_PREFIX.len()
-            && t[..DPAPI_USER_PREFIX.len()].eq_ignore_ascii_case(DPAPI_USER_PREFIX)
+        starts_with_ascii_ci(stored.trim_start(), DPAPI_USER_PREFIX)
     }
     fn protect(&self, plain: &str) -> Result<String, String>;
     fn unprotect(&self, stored: &str) -> Option<String>;
@@ -602,12 +600,8 @@ impl AccountStore {
                         (String::new(), Some(raw_pwd.trim().to_string()))
                     }
                 }
-            } else if raw_pwd
-                .trim_start()
-                .len()
-                >= 6
-                && (raw_pwd.trim_start()[..6].eq_ignore_ascii_case("dpapi:")
-                    || raw_pwd.trim_start().to_ascii_lowercase().starts_with("dpapi-lm:"))
+            } else if starts_with_ascii_ci(raw_pwd.trim_start(), DPAPI_USER_PREFIX)
+                || starts_with_ascii_ci(raw_pwd.trim_start(), DPAPI_MACHINE_PREFIX)
             {
                 // Foreign DPAPI prefix (e.g. dpapi-lm in user mode): preserve without overwriting.
                 parsed.warnings.push(format!(

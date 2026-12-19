@@ -252,12 +252,9 @@ impl ConfigPatch {
 impl Config {
     pub fn normalize(&mut self) {
         let raw_host = self.portal_host.trim().to_string();
-        if raw_host.len() >= 8 && raw_host[..8].eq_ignore_ascii_case("https://") {
+        if crate::util::starts_with_ascii_ci(&raw_host, "https://") {
             self.portal_scheme = "https".to_string();
-        } else if raw_host.len() >= 7
-            && raw_host[..7].eq_ignore_ascii_case("http://")
-            && self.portal_scheme.is_empty()
-        {
+        } else if crate::util::starts_with_ascii_ci(&raw_host, "http://") {
             self.portal_scheme = "http".to_string();
         }
         self.portal_host = sanitize_host(&raw_host);
@@ -493,10 +490,10 @@ impl Config {
 
 pub fn sanitize_host(host: &str) -> String {
     let mut h = host.trim();
-    if h.len() >= 7 && h[..7].eq_ignore_ascii_case("http://") {
-        h = &h[7..];
-    } else if h.len() >= 8 && h[..8].eq_ignore_ascii_case("https://") {
-        h = &h[8..];
+    if let Some(rest) = crate::util::strip_prefix_ascii_ci(h, "http://") {
+        h = rest;
+    } else if let Some(rest) = crate::util::strip_prefix_ascii_ci(h, "https://") {
+        h = rest;
     }
     if let Some(i) = h.find(['/', '?', '#']) {
         h = &h[..i];

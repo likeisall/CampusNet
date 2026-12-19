@@ -822,7 +822,8 @@ pub fn parse_scheme_host_port(raw: &str) -> (Option<String>, String, Option<u16>
     if s.is_empty() {
         return (None, String::new(), None);
     }
-    let has_scheme = s.len() >= 7 && (s[..7].eq_ignore_ascii_case("http://") || s.to_ascii_lowercase().starts_with("https://"));
+    let has_scheme = crate::util::starts_with_ascii_ci(s, "http://")
+        || crate::util::starts_with_ascii_ci(s, "https://");
     let owned = if has_scheme {
         s.to_string()
     } else {
