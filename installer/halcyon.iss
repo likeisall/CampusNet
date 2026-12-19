@@ -68,6 +68,7 @@ Name: "{autodesktop}\Halcyon"; Filename: "{app}\Halcyon.exe"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Halcyon"; ValueData: """{app}\Halcyon.exe"" -background"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "CampusNet"; Flags: deletevalue; Tasks: autostart
 
 [Run]
 Filename: "{app}\Halcyon.exe"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
@@ -76,24 +77,61 @@ Filename: "{app}\Halcyon.exe"; Description: "{cm:LaunchAfterInstall}"; Flags: no
 Filename: "{app}\Halcyon.com"; Parameters: "uninstall"; Flags: runhidden skipifdoesntexist; RunOnceId: "HalcyonCleanAutostart"
 
 [Code]
-procedure StopRunningHalcyon();
+function ServiceExists(): Boolean;
 var
   ResultCode: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM Halcyon.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := Exec(ExpandConstant('{sys}\sc.exe'), 'query HalcyonService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+end;
+
+procedure StopRunningHalcyon(UninstallSvc: Boolean);
+var
+  ResultCode: Integer;
+begin
+  if ServiceExists() then
+  begin
+    if UninstallSvc then
+      Exec(ExpandConstant('{app}\Halcyon.com'), 'service uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    else
+      Exec(ExpandConstant('{sys}\sc.exe'), 'stop HalcyonService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Sleep(500);
+  end;
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM Halcyon.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(250);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopRunningHalcyon();
+  StopRunningHalcyon(False);
   Result := '';
 end;
 
 function InitializeUninstall(): Boolean;
 begin
-  StopRunningHalcyon();
+  StopRunningHalcyon(True);
   Result := True;
+end;
+
+procedure DeleteMatchingDirs(const BaseDir, Pattern: String);
+var
+  FindRec: TFindRec;
+begin
+  if FindFirst(BaseDir + '\' + Pattern, FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+        begin
+          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+            DelTree(BaseDir + '\' + FindRec.Name, True, True, True)
+          else
+            DeleteFile(BaseDir + '\' + FindRec.Name);
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -103,14 +141,18 @@ begin
   if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
   begin
     AppDir := ExpandConstant('{app}');
-    if FileExists(AppDir + '\config.json') or FileExists(AppDir + '\accounts.txt') then
+    if FileExists(AppDir + '\config.json') or FileExists(AppDir + '\accounts.txt') or FileExists(AppDir + '\service-accounts.txt') then
     begin
       if MsgBox(CustomMessage('DeleteUserDataPrompt'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin
         DeleteFile(AppDir + '\config.json');
         DeleteFile(AppDir + '\accounts.txt');
+        DeleteFile(AppDir + '\service-accounts.txt');
+        DeleteFile(AppDir + '\service-owner.sid');
         DeleteFile(AppDir + '\halcyon.log');
         DeleteFile(AppDir + '\.ipc.json');
+        DeleteMatchingDirs(AppDir, 'backup-before-migrate-*');
+        DeleteMatchingDirs(AppDir, 'diag-*.json');
         DelTree(AppDir + '\.webview2', True, True, True);
         RemoveDir(AppDir);
       end;
