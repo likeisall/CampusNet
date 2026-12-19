@@ -1292,7 +1292,7 @@
     if (setBtn) {
       const on = tab === 'settings';
       setBtn.classList.toggle('on', on);
-      setBtn.setAttribute('aria-selected', String(on));
+      setBtn.setAttribute('aria-pressed', String(on));
     }
     ['status', 'accounts', 'selfservice', 'settings', 'logs'].forEach((t) => {
       $(`tab-${t}`).hidden = t !== tab;
