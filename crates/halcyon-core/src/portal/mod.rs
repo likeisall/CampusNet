@@ -633,18 +633,11 @@ pub fn parse_legacy_response(
                 }
             }
         }
-        if low.contains("3.htm")
-            || low.contains("drcomac") && !low.contains("error") && ret_code.is_empty()
-            || low.contains("loginok")
-            || low.contains("success")
-        {
-            return Ok(PortalResult {
-                ok: true,
-                msg: "登录成功（门户跳转确认）".to_string(),
-                ret_code,
-            });
-        }
-        if !err_msg.is_empty() || !ret_code.is_empty() || low.contains("2.htm") || low.contains("error") {
+        let has_failure = !err_msg.is_empty()
+            || (!ret_code.is_empty() && ret_code != "0")
+            || low.contains("2.htm")
+            || low.contains("error");
+        if has_failure {
             let msg = if err_msg.is_empty() {
                 if ret_code.is_empty() {
                     "门户返回失败跳转（2.htm）".to_string()
@@ -660,6 +653,17 @@ pub fn parse_legacy_response(
                 ret_code,
             });
         }
+        if low.contains("3.htm")
+            || (low.contains("drcomac") && ret_code.is_empty())
+            || low.contains("loginok")
+            || low.contains("success")
+        {
+            return Ok(PortalResult {
+                ok: true,
+                msg: "登录成功（门户跳转确认）".to_string(),
+                ret_code,
+            });
+        }
     }
 
     if let Ok(r) = parse_portal_json(body) {
@@ -670,24 +674,14 @@ pub fn parse_legacy_response(
         return Err(format!("门户返回 HTTP {status}"));
     }
 
-    // HTML heuristics for Dr.COM classic / ACSetting pages.
-    let low = body.to_lowercase();
-    if body.contains("您已经成功登录")
-        || body.contains("登录成功")
-        || body.contains("注销页")
-        || low.contains("drcom web login") && body.contains("UID=")
-    {
-        return Ok(PortalResult {
-            ok: true,
-            msg: "登录成功（HTML 页确认）".to_string(),
-            ret_code: String::new(),
-        });
-    }
-
+    // Parse explicit Dr.COM Msg/msga error codes BEFORE checking HTML success heuristics,
+    // so error pages with template placeholders (e.g. UID='') never false-positive as online.
     static MSG_RE: OnceLock<Regex> = OnceLock::new();
     let msg_re = MSG_RE.get_or_init(|| Regex::new(r"(?i)\bMsg\s*=\s*(\d+)").unwrap());
     static ERR_RE: OnceLock<Regex> = OnceLock::new();
     let err_re = ERR_RE.get_or_init(|| Regex::new(r#"(?i)msga\s*=\s*['"]([^'"]*)['"]"#).unwrap());
+    static UID_RE: OnceLock<Regex> = OnceLock::new();
+    let uid_re = UID_RE.get_or_init(|| Regex::new(r#"(?i)\bUID\s*=\s*['"]?([A-Za-z0-9_.@-]+)"#).unwrap());
     let ret_code = msg_re
         .captures(body)
         .and_then(|c| c.get(1))
@@ -737,6 +731,20 @@ pub fn parse_legacy_response(
         });
     }
 
+    // HTML heuristics for Dr.COM classic / ACSetting pages.
+    let low = body.to_lowercase();
+    if body.contains("您已经成功登录")
+        || body.contains("登录成功")
+        || body.contains("注销页")
+        || (low.contains("drcom web login") && uid_re.is_match(body))
+    {
+        return Ok(PortalResult {
+            ok: true,
+            msg: "登录成功（HTML 页确认）".to_string(),
+            ret_code: String::new(),
+        });
+    }
+
     if body.contains("认证成功") || body.contains("注销成功") {
         return Ok(PortalResult {
             ok: true,
@@ -762,7 +770,10 @@ fn decode_maybe_base64_or_plain(s: &str) -> String {
     {
         if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(t) {
             let decoded = crate::util::decode_utf8_or_gbk(&bytes);
-            if !decoded.trim().is_empty() && decoded.chars().all(|c| !c.is_control()) {
+            if !decoded.trim().is_empty()
+                && !decoded.contains('\u{FFFD}')
+                && decoded.chars().all(|c| !c.is_control())
+            {
                 return decoded.trim().to_string();
             }
         }
