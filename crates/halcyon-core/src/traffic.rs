@@ -34,7 +34,7 @@ const VIRTUAL_KEYWORDS: &[&str] = &[
     "npcap",
     "radmin",
     "hamachi",
-    "meta",
+    "meta tunnel",
 ];
 
 pub fn is_virtual_adapter(name: &str, description: &str) -> bool {
