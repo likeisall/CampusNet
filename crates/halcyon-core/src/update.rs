@@ -37,10 +37,12 @@ pub fn check_url(api_url: &str, current_version: &str, proxy_url: Option<&str>) 
         error: String::new(),
     };
     let env_proxy = proxy_url
+        .filter(|s| !s.trim().is_empty())
         .map(String::from)
-        .or_else(|| std::env::var("HTTPS_PROXY").ok())
-        .or_else(|| std::env::var("https_proxy").ok())
-        .or_else(|| std::env::var("HTTP_PROXY").ok());
+        .or_else(|| std::env::var("HTTPS_PROXY").ok().filter(|s| !s.trim().is_empty()))
+        .or_else(|| std::env::var("https_proxy").ok().filter(|s| !s.trim().is_empty()))
+        .or_else(|| std::env::var("HTTP_PROXY").ok().filter(|s| !s.trim().is_empty()))
+        .or_else(|| std::env::var("http_proxy").ok().filter(|s| !s.trim().is_empty()));
 
     let agent = build_http_agent(
         Duration::from_secs(10),
@@ -98,20 +100,32 @@ pub fn check_url(api_url: &str, current_version: &str, proxy_url: Option<&str>) 
 }
 
 pub fn is_newer(current: &str, candidate: &str) -> bool {
-    parse_semver(candidate) > parse_semver(current)
+    let (cc, cp) = parse_semver_full(current);
+    let (nc, np) = parse_semver_full(candidate);
+    if nc != cc {
+        return nc > cc;
+    }
+    match (cp, np) {
+        // Stable release is newer than a prerelease of the same core version.
+        (Some(_), None) => true,
+        (None, Some(_)) => false,
+        (Some(a), Some(b)) => b > a,
+        (None, None) => false,
+    }
 }
 
-fn parse_semver(s: &str) -> (u32, u32, u32) {
-    let clean = s
-        .trim()
-        .trim_start_matches('v')
-        .split(['-', '+'])
-        .next()
-        .unwrap_or("");
-    let mut it = clean.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
-    (
+fn parse_semver_full(s: &str) -> ((u32, u32, u32), Option<String>) {
+    let trimmed = s.trim().trim_start_matches('v').split('+').next().unwrap_or("");
+    let (core, pre) = match trimmed.split_once('-') {
+        Some((c, p)) if !p.is_empty() => (c, Some(p.to_string())),
+        Some((c, _)) => (c, None),
+        None => (trimmed, None),
+    };
+    let mut it = core.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    let tup = (
         it.next().unwrap_or(0),
         it.next().unwrap_or(0),
         it.next().unwrap_or(0),
-    )
+    );
+    (tup, pre)
 }
