@@ -750,7 +750,18 @@ fn verify_self_service(agent: &ureq::Agent, candidate: &str) -> Option<String> {
     }
     for b in bases {
         let url = format!("{b}/login/");
-        let Ok(resp) = agent.get(&url).call() else { continue };
+        let Ok(mut resp) = agent.get(&url).call() else { continue };
+        if matches!(resp.status(), 301 | 302 | 303 | 307 | 308) {
+            if let Some(loc) = resp.header("Location") {
+                if let Ok(next_url) = Url::parse(&url).and_then(|u| u.join(loc)) {
+                    if let Ok(r2) = agent.get(next_url.as_str()).call() {
+                        resp = r2;
+                    } else {
+                        continue;
+                    }
+                }
+            }
+        }
         if resp.status() != 200 {
             continue;
         }
