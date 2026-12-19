@@ -272,6 +272,7 @@ input, select { user-select: text; }
 .panel-list .row { min-height: 41px; padding: 7px 13px; gap: 9px; }
 .list > .row + .row::before,
 .list > .fold + .row::before,
+.list > .inline-ed + .row::before,
 .list > .attempts-box::before,
 .list > .inline-panel::before,
 .list > .preset-results::before,
@@ -351,9 +352,14 @@ input, select { user-select: text; }
 .fold {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows .24s var(--ease);
+  visibility: hidden;
+  transition: grid-template-rows .24s var(--ease), visibility 0s linear .24s;
 }
-.fold.open { grid-template-rows: 1fr; }
+.fold.open {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows .24s var(--ease), visibility 0s linear 0s;
+}
 .fold-inner { overflow: hidden; min-height: 0; }
 
 /* ==================== BUTTONS, CONTROLS & PILLS ==================== */
@@ -1063,11 +1069,11 @@ select.inp {
   z-index: 40;
 }
 
-/* Toast */
+/* Toast (lifted above .dirty-bar so both remain readable when dirty) */
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 16px;
+  bottom: 64px;
   transform: translateX(-50%);
   background: var(--fg);
   color: var(--bg);
