@@ -115,10 +115,11 @@ impl NetAddrResolver {
             return Ok((ip, mac));
         }
 
-        if !cached_ip.is_empty()
-            && (ifaces.is_empty() || ifaces.iter().any(|i| i.ipv4 == cached_ip))
-        {
+        if !cached_ip.is_empty() && ifaces.iter().any(|i| i.ipv4 == cached_ip && !i.is_virtual) {
             return Ok((cached_ip, cached_mac));
+        }
+        if ifaces.is_empty() {
+            self.reset();
         }
 
         // 1. Prefer physical adapter whose source route reaches the portal host.
