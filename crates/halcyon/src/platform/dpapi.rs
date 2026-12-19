@@ -167,15 +167,20 @@ fn unprotect_with_entropy(cipher_src: &[u8], entropy_src: &[u8], flags: u32) -> 
     if ok == 0 {
         return None;
     }
-    let mut plain_bytes = if out_blob.cbData > 0 && !out_blob.pbData.is_null() {
+    let plain_bytes = if out_blob.cbData > 0 && !out_blob.pbData.is_null() {
         unsafe { std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize) }.to_vec()
     } else {
         Vec::new()
     };
     free_local_blob(&mut out_blob);
-    let res = String::from_utf8(plain_bytes.clone()).ok();
-    zero_slice(&mut plain_bytes);
-    res
+    match String::from_utf8(plain_bytes) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            let mut bad = e.into_bytes();
+            zero_slice(&mut bad);
+            None
+        }
+    }
 }
 
 fn zero_slice(buf: &mut [u8]) {
