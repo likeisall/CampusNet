@@ -310,7 +310,7 @@ fn fetch_core(
         .as_deref()
         .is_some_and(|u| u.eq_ignore_ascii_case(clean_uid))
         && !captcha_code.is_empty()
-        && s.pending_checkcode.as_deref().is_some_and(|c| !c.is_empty());
+        && s.pending_checkcode.is_some();
 
     let (checkcode, verify_action, submit_code) = if reuse_pending {
         (
@@ -373,7 +373,7 @@ fn fetch_core(
             resolve_url(base_url, l).map_err(CoreErr::Msg)?
         };
         let page = get_with_single_redirect(&s.agent, base_url, &target).map_err(CoreErr::Msg)?;
-        if l.to_ascii_lowercase().contains("dashboard") || looks_like_dashboard(&page) {
+        if looks_like_dashboard(&page) {
             dashboard_html = Some(page);
         } else {
             fail_html = Some(page);
@@ -757,9 +757,26 @@ pub fn extract_window_user_json(html: &str) -> Option<String> {
         }
     }
     if let Some(idx) = html.find("\"accessGrant\"") {
-        if let Some(brace) = html[..idx].rfind('{') {
-            if let Some(obj) = extract_balanced_json(html, brace) {
-                return Some(obj);
+        // Walk backwards tracking brace depth to locate the enclosing top-level object start.
+        let bytes = html.as_bytes();
+        let mut depth = 0i32;
+        let mut i = idx;
+        while i > 0 {
+            i -= 1;
+            match bytes[i] {
+                b'}' => depth += 1,
+                b'{' => {
+                    if depth == 0 {
+                        if let Some(obj) = extract_balanced_json(html, i) {
+                            if obj.contains("\"accessGrant\"") {
+                                return Some(obj);
+                            }
+                        }
+                    } else {
+                        depth -= 1;
+                    }
+                }
+                _ => {}
             }
         }
     }
