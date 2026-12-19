@@ -109,7 +109,7 @@
     </div>
 
     <nav class="side-nav" id="mainNav" role="tablist" aria-label="页面切换">
-      <div class="nav-group-label">网络</div>
+      <div class="nav-group-label" role="presentation">网络</div>
       <button type="button" role="tab" class="nav-item on" data-tab="status" aria-selected="true">
         <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 9.2a7.8 7.8 0 0 1 11 0M5 11.6a4.3 4.3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="13.4" r="1.05" fill="currentColor"/></svg>
         <span>状态</span>
@@ -123,7 +123,7 @@
         <span>自助服务</span>
       </button>
 
-      <div class="nav-group-label">观测</div>
+      <div class="nav-group-label" role="presentation">观测</div>
       <button type="button" role="tab" class="nav-item" data-tab="logs" aria-selected="false">
         <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3 4.5h10M3 8h7.5M3 11.5h9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
         <span>日志</span>
@@ -131,7 +131,7 @@
     </nav>
 
     <div class="side-foot">
-      <button type="button" class="side-settings-card" id="navSettingsBtn" data-tab="settings" role="tab" aria-selected="false">
+      <button type="button" class="side-settings-card" id="navSettingsBtn" data-tab="settings" aria-pressed="false">
         <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M8 2.2v1.3m0 9v1.3M2.2 8h1.3m9 0h1.3M3.9 3.9l.9.9m6.4 6.4.9.9m0-8.2-.9.9m-6.4 6.4-.9.9" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
         <span>设置</span>
         <svg class="chev-r" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M4.5 3 7.5 6l-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -357,12 +357,12 @@
             <div class="row pref">
               <div class="who"><div class="name">强调色</div></div>
               <div class="accent-dots" id="accentDots" role="radiogroup" aria-label="强调色">
-                <button type="button" class="ac-dot" data-accent-opt="mono" title="极简炭黑" aria-label="极简炭黑"></button>
-                <button type="button" class="ac-dot" data-accent-opt="teal" title="翠鸟青" aria-label="翠鸟青"></button>
-                <button type="button" class="ac-dot" data-accent-opt="blue" title="天科蓝" aria-label="天科蓝"></button>
-                <button type="button" class="ac-dot" data-accent-opt="green" title="松林绿" aria-label="松林绿"></button>
-                <button type="button" class="ac-dot" data-accent-opt="amber" title="暖琥珀" aria-label="暖琥珀"></button>
-                <button type="button" class="ac-dot" data-accent-opt="indigo" title="靛蓝紫" aria-label="靛蓝紫"></button>
+                <button type="button" role="radio" aria-checked="false" class="ac-dot" data-accent-opt="mono" title="极简炭黑" aria-label="极简炭黑"></button>
+                <button type="button" role="radio" aria-checked="false" class="ac-dot" data-accent-opt="teal" title="翠鸟青" aria-label="翠鸟青"></button>
+                <button type="button" role="radio" aria-checked="false" class="ac-dot" data-accent-opt="blue" title="天科蓝" aria-label="天科蓝"></button>
+                <button type="button" role="radio" aria-checked="false" class="ac-dot" data-accent-opt="green" title="松林绿" aria-label="松林绿"></button>
+                <button type="button" role="radio" aria-checked="false" class="ac-dot" data-accent-opt="amber" title="暖琥珀" aria-label="暖琥珀"></button>
+                <button type="button" role="radio" aria-checked="false" class="ac-dot" data-accent-opt="indigo" title="靛蓝紫" aria-label="靛蓝紫"></button>
               </div>
             </div>
 
@@ -382,8 +382,8 @@
                 <button type="button" class="text" id="notifyTestBtn">测试…</button>
                 <div class="bool-seg" data-for="cfgNotify" role="radiogroup" aria-label="状态变化通知">
                   <input type="checkbox" id="cfgNotify" hidden>
-                  <button type="button" data-val="0">关闭</button>
-                  <button type="button" data-val="1">开启</button>
+                  <button type="button" role="radio" aria-checked="false" data-val="0">关闭</button>
+                  <button type="button" role="radio" aria-checked="false" data-val="1">开启</button>
                 </div>
               </div>
             </div>
@@ -395,8 +395,8 @@
               </div>
               <div class="bool-seg" data-for="autostartToggle" role="radiogroup" aria-label="开机自动启动">
                 <input type="checkbox" id="autostartToggle" hidden>
-                <button type="button" data-val="0">关闭</button>
-                <button type="button" data-val="1">开启</button>
+                <button type="button" role="radio" aria-checked="false" data-val="0">关闭</button>
+                <button type="button" role="radio" aria-checked="false" data-val="1">开启</button>
               </div>
             </div>
 
@@ -489,8 +489,8 @@
               </div>
               <div class="bool-seg" data-for="cfgInsecureTls" role="radiogroup" aria-label="忽略 HTTPS 证书校验">
                 <input type="checkbox" id="cfgInsecureTls" hidden>
-                <button type="button" data-val="0">关闭</button>
-                <button type="button" data-val="1">开启</button>
+                <button type="button" role="radio" aria-checked="false" data-val="0">关闭</button>
+                <button type="button" role="radio" aria-checked="false" data-val="1">开启</button>
               </div>
             </div>
             <div class="row pref">
@@ -528,8 +528,8 @@
                 <div class="who"><div class="name">发送十六进制 ipm</div></div>
                 <div class="bool-seg" data-for="cfgSendIpm" role="radiogroup" aria-label="发送十六进制 ipm">
                   <input type="checkbox" id="cfgSendIpm" hidden>
-                  <button type="button" data-val="0">关闭</button>
-                  <button type="button" data-val="1">开启</button>
+                  <button type="button" role="radio" aria-checked="false" data-val="0">关闭</button>
+                  <button type="button" role="radio" aria-checked="false" data-val="1">开启</button>
                 </div>
               </div>
               <div class="row pref">
