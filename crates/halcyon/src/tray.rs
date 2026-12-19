@@ -64,8 +64,12 @@ pub fn run_tray(
 
     let mut tray_holder: Option<TrayIcon> = None;
     let status_item = MenuItem::new(format_status_label(&initial), false, None);
-    let m_login = MenuItem::new("立即登录", true, None);
-    let m_logout = MenuItem::new("下线并暂停", true, None);
+    let m_login = MenuItem::new(
+        if initial.state == "online" { "重新检测" } else { "立即登录" },
+        true,
+        None,
+    );
+    let m_logout = MenuItem::new("下线并暂停", !initial.paused, None);
     let m_open = MenuItem::new("打开主窗口", true, None);
     let m_quit = MenuItem::new("退出", true, None);
 
@@ -84,7 +88,7 @@ pub fn run_tray(
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&m_quit);
 
-    let last_state = Arc::new(Mutex::new(initial.state.clone()));
+    let last_state = Arc::new(Mutex::new((initial.state.clone(), security::is_light_taskbar())));
     let last_click = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(5)));
     let mut ready_cb = Some(on_ready);
 
@@ -132,7 +136,7 @@ pub fn run_tray(
                     rect.position.x as i32 + (rect.size.width as i32) / 2,
                     rect.position.y as i32,
                 )
-            } else if position.x > 0.0 || position.y > 0.0 {
+            } else if position.x != 0.0 || position.y != 0.0 {
                 (position.x as i32, position.y as i32)
             } else {
                 cursor_pos()
@@ -169,21 +173,35 @@ pub fn run_tray(
                 }
             }
             Event::UserEvent(TrayUpdate::Status(st)) => {
-                *last_state.lock().unwrap() = st.state.clone();
+                let light = security::is_light_taskbar();
+                let icon_changed = {
+                    let mut g = last_state.lock().unwrap();
+                    let changed = g.0 != st.state || g.1 != light;
+                    g.0 = st.state.clone();
+                    g.1 = light;
+                    changed
+                };
                 status_item.set_text(format_status_label(&st));
                 m_login.set_text(if st.state == "online" { "重新检测" } else { "立即登录" });
                 m_logout.set_enabled(!st.paused);
                 if let Some(ref t) = tray_holder {
                     let _ = t.set_tooltip(Some(format_tooltip(&st)));
-                    if let Some(ic) = make_icon(&st.state, security::is_light_taskbar()) {
-                        let _ = t.set_icon(Some(ic));
+                    if icon_changed {
+                        if let Some(ic) = make_icon(&st.state, light) {
+                            let _ = t.set_icon(Some(ic));
+                        }
                     }
                 }
             }
             Event::UserEvent(TrayUpdate::ThemeChanged) => {
-                let st = last_state.lock().unwrap().clone();
+                let light = security::is_light_taskbar();
+                let st = {
+                    let mut g = last_state.lock().unwrap();
+                    g.1 = light;
+                    g.0.clone()
+                };
                 if let Some(ref t) = tray_holder {
-                    if let Some(ic) = make_icon(&st, security::is_light_taskbar()) {
+                    if let Some(ic) = make_icon(&st, light) {
                         let _ = t.set_icon(Some(ic));
                     }
                 }
@@ -211,8 +229,22 @@ fn format_status_label(st: &EngineStatus) -> String {
     }
 }
 
+fn truncate_utf16(s: &str, max_units: usize) -> String {
+    let mut out = String::new();
+    let mut units = 0usize;
+    for ch in s.chars() {
+        let need = ch.len_utf16();
+        if units + need > max_units {
+            break;
+        }
+        out.push(ch);
+        units += need;
+    }
+    out
+}
+
 fn format_tooltip(st: &EngineStatus) -> String {
-    match st.state.as_str() {
+    let raw = match st.state.as_str() {
         "online" => {
             if st.ip.is_empty() {
                 format!("Halcyon · 在线（{}）", st.account_text)
@@ -231,7 +263,9 @@ fn format_tooltip(st: &EngineStatus) -> String {
         }
         "nocampus" => "Halcyon · 不在校园网".to_string(),
         _ => "Halcyon · 启动中…".to_string(),
-    }
+    };
+    // Windows NOTIFYICONDATAW::szTip holds at most 127 UTF-16 code units (plus NUL).
+    truncate_utf16(&raw, 127)
 }
 
 fn cursor_pos() -> (i32, i32) {
