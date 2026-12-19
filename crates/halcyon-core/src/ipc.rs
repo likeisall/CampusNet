@@ -302,8 +302,14 @@ fn is_authorized(req: &HttpRequest, expected: &str) -> bool {
             return true;
         }
     }
-    // Allow `?token=` only on GET (initial WebView2 document load & EventSource SSE).
-    if req.method == "GET" {
+    // Allow `?token=` only on initial document/static asset load and EventSource SSE
+    // (never on JSON API endpoints such as /api/accounts, /api/config, or /api/diag/export).
+    let query_token_allowed = req.method == "GET"
+        && (req.path == "/"
+            || req.path == "/index.html"
+            || req.path == "/api/events"
+            || !req.path.starts_with("/api/"));
+    if query_token_allowed {
         if let Some(q) = req.query.get("token") {
             if constant_time_eq(q.trim().as_bytes(), expected.as_bytes()) {
                 return true;
@@ -338,7 +344,13 @@ X-Content-Type-Options: nosniff\r\n\
                     let _ = stream.flush();
                     break;
                 }
-                let frame = format!("event: {}\ndata: {}\n\n", msg.event, msg.data.replace('\n', "\\n"));
+                let safe_ev: String = msg
+                    .event
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                    .collect();
+                let safe_data = msg.data.replace('\r', "").replace('\n', "\\n");
+                let frame = format!("event: {safe_ev}\ndata: {safe_data}\n\n");
                 if stream.write_all(frame.as_bytes()).is_err() || stream.flush().is_err() {
                     break;
                 }
@@ -358,11 +370,41 @@ X-Content-Type-Options: nosniff\r\n\
     bus.unsubscribe(id);
 }
 
+const MAX_HEADER_LINE: usize = 16 * 1024;
+
+fn read_line_bounded(reader: &mut BufReader<&mut TcpStream>, max: usize) -> Option<String> {
+    let mut buf = Vec::with_capacity(256);
+    let mut total = 0usize;
+    loop {
+        let avail = reader.fill_buf().ok()?;
+        if avail.is_empty() {
+            break;
+        }
+        if let Some(pos) = avail.iter().position(|&b| b == b'\n') {
+            let take = pos + 1;
+            if total + take > max {
+                return None;
+            }
+            buf.extend_from_slice(&avail[..take]);
+            reader.consume(take);
+            break;
+        } else {
+            let n = avail.len();
+            if total + n > max {
+                return None;
+            }
+            buf.extend_from_slice(avail);
+            reader.consume(n);
+            total += n;
+        }
+    }
+    String::from_utf8(buf).ok()
+}
+
 fn read_http_request(stream: &mut TcpStream) -> Option<HttpRequest> {
     let mut reader = BufReader::new(stream);
-    let mut first = String::new();
-    let n = reader.read_line(&mut first).ok()?;
-    if n == 0 {
+    let first = read_line_bounded(&mut reader, MAX_HEADER_LINE)?;
+    if first.is_empty() {
         return None;
     }
     let mut parts = first.trim_end_matches(['\r', '\n']).split_whitespace();
@@ -370,12 +412,10 @@ fn read_http_request(stream: &mut TcpStream) -> Option<HttpRequest> {
     let target = parts.next()?;
 
     let mut headers = HashMap::new();
-    let mut line = String::new();
     let mut header_count = 0usize;
     loop {
-        line.clear();
-        let len = reader.read_line(&mut line).ok()?;
-        if len == 0 {
+        let line = read_line_bounded(&mut reader, MAX_HEADER_LINE)?;
+        if line.is_empty() {
             break;
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
@@ -446,6 +486,7 @@ Content-Length: {}\r\n\
 Cache-Control: no-store\r\n\
 X-Content-Type-Options: nosniff\r\n\
 X-Frame-Options: DENY\r\n\
+Referrer-Policy: no-referrer\r\n\
 Connection: close\r\n",
         resp.status,
         status_reason(resp.status),
