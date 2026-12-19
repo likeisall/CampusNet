@@ -534,6 +534,8 @@ unsafe extern "system" fn service_ctrl(
 ) -> u32 {
     match control {
         SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => {
+            // Report STOP_PENDING before waking service_main so SCM doesn't race with STOPPED.
+            report_status(SERVICE_STOP_PENDING, 0, 5000);
             if let Some(stop) = SVC_STOP.get() {
                 stop.store(true, Ordering::SeqCst);
             }
@@ -542,7 +544,6 @@ unsafe extern "system" fn service_ctrl(
                 *g = true;
                 pair.1.notify_all();
             }
-            report_status(SERVICE_STOP_PENDING, 0, 5000);
             0
         }
         SERVICE_CONTROL_INTERROGATE => 0,
@@ -571,7 +572,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
 unsafe fn report_status(state: u32, exit_code: u32, wait_hint: u32) {
     let Some(&raw) = SVC_STATUS_HANDLE.get() else { return };
     let h = raw as SERVICE_STATUS_HANDLE;
-    let controls = if state == SERVICE_START_PENDING { 0 } else { 0x1 | 0x4 }; // ACCEPT_STOP | ACCEPT_SHUTDOWN
+    let controls = if state == SERVICE_RUNNING { 0x1 | 0x4 } else { 0 }; // ACCEPT_STOP | ACCEPT_SHUTDOWN only while running
     let st = SERVICE_STATUS {
         dwServiceType: SERVICE_WIN32_OWN_PROCESS,
         dwCurrentState: state,
