@@ -169,6 +169,9 @@ impl NetInfoProvider for WinNetInfo {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         for a in enumerate_adapters() {
+            if a.is_virtual {
+                continue;
+            }
             for gw in a.gateways {
                 if seen.insert(gw.clone()) {
                     out.push(gw);
@@ -182,6 +185,9 @@ impl NetInfoProvider for WinNetInfo {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         for a in enumerate_adapters() {
+            if a.is_virtual {
+                continue;
+            }
             if a.dns_suffix.contains('.') && seen.insert(a.dns_suffix.to_ascii_lowercase()) {
                 out.push(a.dns_suffix);
             }
