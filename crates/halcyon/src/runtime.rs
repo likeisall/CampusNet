@@ -1122,6 +1122,13 @@ impl RequestHandler for ApiHandler {
                 }
                 #[cfg(windows)]
                 {
+                    let (accts, _) = s.store.load();
+                    if accts.iter().any(|a| a.has_undecryptable_password()) {
+                        return HttpResponse::err_json(
+                            400,
+                            "检测到有账号密码无法在当前账户解密，已中止安装服务以免写入空密码；请先重新填写密码。",
+                        );
+                    }
                     let payload = s.store.export_transfer_payload();
                     match platform::service::install_elevated(&s.exe_path, &s.data_dir, &payload) {
                         Ok(()) => {
