@@ -37,7 +37,8 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion={#MyAppVersion}.0
+#define MyAppCoreVersion Copy(MyAppVersion, 1, Pos("-", MyAppVersion + "-") - 1)
+VersionInfoVersion={#MyAppCoreVersion}.0
 VersionInfoProductName=Halcyon
 VersionInfoDescription=Halcyon 校园网自动登录与断网守护客户端
 
