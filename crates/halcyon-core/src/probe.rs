@@ -8,7 +8,9 @@ use url::Url;
 use crate::util::{build_http_agent, decode_utf8_or_gbk, read_limited_bytes};
 
 const HIJACK_MARKERS: &[&str] = &[
-    "dr.com",
+    "dr.com/",
+    ".dr.com",
+    "drcom",
     "eportal",
     "acsetting",
     "srun_portal",
@@ -98,7 +100,15 @@ impl Prober {
                     let rhost = resolved.host_str().unwrap_or("").trim_matches(['[', ']']);
                     let is_portal = !self.portal_host.is_empty()
                         && rhost.eq_ignore_ascii_case(&self.portal_host);
+                    let resolved_port_ok = matches!(resolved.port(), None | Some(443));
+                    let resolved_low = resolved.path().to_ascii_lowercase();
+                    let looks_like_portal_path = resolved_low.contains("eportal")
+                        || resolved_low.contains("acsetting")
+                        || resolved_low.contains("srun_portal")
+                        || resolved_low.contains("drcom");
                     if !is_portal
+                        && resolved_port_ok
+                        && !looks_like_portal_path
                         && matches!(status, 301 | 302 | 307 | 308)
                         && orig.host_str().is_some_and(|h| h.eq_ignore_ascii_case(rhost))
                         && orig.scheme().eq_ignore_ascii_case("http")
