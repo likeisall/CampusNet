@@ -238,6 +238,8 @@ impl LoginEngine {
                     g.current_name = a.name.clone();
                 } else {
                     g.active_idx = 0;
+                    g.current_name.clear();
+                    g.current_full.clear();
                 }
             } else if g.active_idx >= list.len() {
                 g.active_idx = 0;
@@ -310,7 +312,6 @@ impl LoginEngine {
         self.resolver.reset();
         {
             let mut g = self.shared.lock().unwrap();
-            g.cooldown_until = None;
             while g.bg_cmds.len() >= 4 {
                 g.bg_cmds.pop_front();
             }
@@ -583,9 +584,21 @@ impl LoginEngine {
 
         if !force {
             let prober = Prober::new(cfg.probe_urls.clone(), cfg.portal_host.clone(), Some(self.probe_agent.clone()));
-            let (online, reason) = prober.check();
+            let (mut online, mut reason) = prober.check();
             if self.cancelled(tok) {
                 return;
+            }
+            // Retry once after a short settle delay when all probes failed due to a transient DNS blip.
+            if !online && is_transient_dns_reason(&reason) {
+                if !self.sleep_interruptible(Duration::from_millis(1500), tok) {
+                    return;
+                }
+                let (retry_online, retry_reason) = prober.check();
+                if self.cancelled(tok) {
+                    return;
+                }
+                online = retry_online;
+                reason = retry_reason;
             }
             if online {
                 self.set_online();
@@ -645,11 +658,14 @@ impl LoginEngine {
         let adapter = create_adapter(cfg, Some(default_portal_agent(cfg.insecure_tls)), status_port);
         let mut attempted: Vec<AttemptRecord> = Vec::new();
 
-        for (i, a) in accts.iter().enumerate().skip(start_idx) {
+        let total = accts.len();
+        for off in 0..total {
+            let i = (start_idx + off) % total;
+            let a = &accts[i];
             if self.cancelled(tok) || self.is_paused() {
                 return;
             }
-            if i > start_idx {
+            if !attempted.is_empty() {
                 if let Some(prev) = attempted.last() {
                     self.log.warn(format!(
                         "→ 换用账号『{}』：上一个账号 {} 不可用（{}）",
@@ -672,12 +688,13 @@ impl LoginEngine {
                 continue;
             }
 
-            let (ok, reason, portal_lost) = self.try_account(cfg, &prober, adapter.as_ref(), a, true, tok);
+            let (ok, reason, portal_lost, already_online) =
+                self.try_account(cfg, &prober, adapter.as_ref(), a, true, tok);
             if self.cancelled(tok) || self.is_paused() {
                 return;
             }
             if ok {
-                self.on_login_success(i, start_idx, a, &attempted);
+                self.on_login_success(i, start_idx, a, &attempted, already_online);
                 return;
             }
             attempted.push(AttemptRecord {
@@ -686,7 +703,7 @@ impl LoginEngine {
                 reason: reason.clone(),
             });
 
-            let should_yellow = if i == 0 && accts.len() > 1 {
+            let should_yellow = if i == 0 && total > 1 {
                 let mut g = self.shared.lock().unwrap();
                 if !g.primary_notified {
                     g.primary_notified = true;
@@ -698,7 +715,7 @@ impl LoginEngine {
                 false
             };
             if should_yellow {
-                let next = &accts[1];
+                let next = &accts[(i + 1) % total];
                 self.safe_notify(
                     "yellow",
                     "校园网 · 主账号登录失败",
@@ -813,8 +830,14 @@ impl LoginEngine {
         }
         self.resolver.reset();
 
-        let (ok, reason, portal_lost) = self.try_account(&cfg, &prober, adapter.as_ref(), target, false, tok);
+        let (ok, reason, portal_lost, _) =
+            self.try_account(&cfg, &prober, adapter.as_ref(), target, false, tok);
         if self.cancelled(tok) {
+            if logged_out_old {
+                let mut g = self.shared.lock().unwrap();
+                g.current_name.clear();
+                g.current_full.clear();
+            }
             return;
         }
         if ok {
@@ -879,7 +902,7 @@ impl LoginEngine {
         a: &Account,
         allow_already_online: bool,
         tok: &AtomicBool,
-    ) -> (bool, String, bool) {
+    ) -> (bool, String, bool, bool) {
         let (retry_delay, switch_delay) = {
             let g = self.shared.lock().unwrap();
             (g.retry_delay, g.switch_logout_delay)
@@ -888,7 +911,7 @@ impl LoginEngine {
 
         for attempt in 1..=cfg.login_retry_count {
             if self.cancelled(tok) || self.is_paused() {
-                return (false, "已手动下线".to_string(), false);
+                return (false, "已手动下线".to_string(), false, false);
             }
             if attempt > 1 {
                 self.log.info(format!("[{}] —— 第 {attempt} 轮尝试 ——", a.name));
@@ -899,10 +922,10 @@ impl LoginEngine {
                     reason = e;
                     self.log.warn(format!("[{}] {reason}", a.name));
                     if !tcp_reachable(&cfg.portal_host, cfg.portal_port, Duration::from_secs(3)) {
-                        return (false, reason, true);
+                        return (false, reason, true, false);
                     }
-                    if !self.sleep_interruptible(retry_delay, tok) {
-                        return (false, "已取消".to_string(), false);
+                    if attempt < cfg.login_retry_count && !self.sleep_interruptible(retry_delay, tok) {
+                        return (false, "已取消".to_string(), false, false);
                     }
                     continue;
                 }
@@ -930,27 +953,31 @@ impl LoginEngine {
                     reason = e;
                     self.log.warn(format!("[{}] 登录请求异常：{reason}", a.name));
                     if !tcp_reachable(&cfg.portal_host, cfg.portal_port, Duration::from_secs(3)) {
-                        return (false, reason, true);
+                        return (false, reason, true, false);
                     }
-                    if !self.sleep_interruptible(retry_delay, tok) {
-                        return (false, "已取消".to_string(), false);
+                    if attempt < cfg.login_retry_count && !self.sleep_interruptible(retry_delay, tok) {
+                        return (false, "已取消".to_string(), false, false);
                     }
                     continue;
                 }
             };
 
             if res.ok {
-                self.log.info(format!("登录接口报成功（ret_code={}），等待 AC 放行...", res.ret_code));
+                if res.ret_code.is_empty() {
+                    self.log.info("登录接口报成功，等待 AC 放行...");
+                } else {
+                    self.log.info(format!("登录接口报成功（ret_code={}），等待 AC 放行...", res.ret_code));
+                }
                 if self.wait_online(cfg, prober, tok) {
-                    return (true, String::new(), false);
+                    return (true, String::new(), false, false);
                 }
                 if self.cancelled(tok) || self.is_paused() {
-                    return (false, "已手动下线".to_string(), false);
+                    return (false, "已手动下线".to_string(), false, false);
                 }
                 reason = format!("接口报成功，但 {} 秒内 AC 未放行", cfg.post_login_wait_sec);
                 self.log.warn(format!("[{}] {reason}", a.name));
                 if attempt < cfg.login_retry_count && !self.sleep_interruptible(retry_delay, tok) {
-                    return (false, "已取消".to_string(), false);
+                    return (false, "已取消".to_string(), false, false);
                 }
                 continue;
             }
@@ -968,32 +995,32 @@ impl LoginEngine {
                         if attempt < cfg.login_retry_count
                             && !self.sleep_interruptible(retry_delay.max(switch_delay), tok)
                         {
-                            return (false, "已取消".to_string(), false);
+                            return (false, "已取消".to_string(), false, false);
                         }
                         continue;
                     }
                     let (online, _) = prober.check();
                     if online {
                         self.log.ok("服务端报本机地址已在线，且外网实测已通 —— 视为已登录。");
-                        return (true, String::new(), false);
+                        return (true, String::new(), false, true);
                     }
                     self.log.warn("服务端报本机地址已在线，但外网实测仍不通。");
                     reason = "本机地址已在线但外网不通".to_string();
                     if attempt < cfg.login_retry_count && !self.sleep_interruptible(retry_delay, tok) {
-                        return (false, "已取消".to_string(), false);
+                        return (false, "已取消".to_string(), false, false);
                     }
                 }
                 FailureKind::Hard => {
                     self.log.warn(format!("  ↑ 命中硬拒绝（ret_code={}），不再重试该账号。", res.ret_code));
-                    return (false, res.msg, false);
+                    return (false, res.msg, false, false);
                 }
                 FailureKind::Soft => {
                     reason = res.msg;
                     if !tcp_reachable(&cfg.portal_host, cfg.portal_port, Duration::from_secs(3)) {
-                        return (false, reason, true);
+                        return (false, reason, true, false);
                     }
                     if attempt < cfg.login_retry_count && !self.sleep_interruptible(retry_delay, tok) {
-                        return (false, "已取消".to_string(), false);
+                        return (false, "已取消".to_string(), false, false);
                     }
                 }
             }
@@ -1001,6 +1028,7 @@ impl LoginEngine {
         (
             false,
             if reason.is_empty() { "未知原因".to_string() } else { reason },
+            false,
             false,
         )
     }
@@ -1023,13 +1051,20 @@ impl LoginEngine {
         }
     }
 
-    fn on_login_success(&self, index: usize, start_idx: usize, a: &Account, attempted: &[AttemptRecord]) {
+    fn on_login_success(
+        &self,
+        index: usize,
+        start_idx: usize,
+        a: &Account,
+        attempted: &[AttemptRecord],
+        already_online: bool,
+    ) {
         let switched = {
             let mut g = self.shared.lock().unwrap();
             g.active_idx = index;
             g.current_name = a.name.clone();
             g.current_full = a.full.clone();
-            index > start_idx
+            index != start_idx
         };
         let now_str = format_local_datetime(now_unix_secs());
         if switched {
@@ -1048,6 +1083,8 @@ impl LoginEngine {
                 ],
             );
             self.log.ok(format!("已换号并登录成功：现在使用『{}』{}", a.name, a.full));
+        } else if already_online {
+            self.log.ok(format!("本机地址已在线且外网已通，维持当前账号『{}』{}", a.name, a.full));
         } else {
             self.safe_notify(
                 "green",
@@ -1197,4 +1234,14 @@ fn build_status(g: &Shared) -> EngineStatus {
         accounts: g.loaded_accounts,
         paused: g.state == EngineState::Paused || g.pause_requested,
     }
+}
+
+fn is_transient_dns_reason(reason: &str) -> bool {
+    let low = reason.to_ascii_lowercase();
+    low.contains("dns failed")
+        || low.contains("os error 11001")
+        || low.contains("temporary failure in name resolution")
+        || low.contains("failed to lookup address")
+        || low.contains("no such host")
+        || reason.contains("不知道这样的主机")
 }
