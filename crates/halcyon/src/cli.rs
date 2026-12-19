@@ -384,6 +384,8 @@ fn cmd_login(data_dir: &Path, flags: &Flags) -> i32 {
                     }
                     return if st.state == "online" { 0 } else { 3 };
                 }
+                print_err(flags.json, "等待守护状态收敛超时");
+                return 3;
             }
             if flags.json {
                 print_json(&json!({ "ok": true, "triggered": true }));
@@ -452,6 +454,8 @@ fn cmd_switch(data_dir: &Path, target: Option<&str>, flags: &Flags) -> i32 {
                 }
                 return if st.state == "online" { 0 } else { 3 };
             }
+            print_err(flags.json, "等待守护切换账号结果超时");
+            return 3;
         }
         if flags.json {
             print_json(&json!({ "ok": true }));
@@ -1014,6 +1018,14 @@ fn cmd_service(data_dir: &Path, exe_path: &Path, sub: Option<&str>, flags: &Flag
             #[cfg(windows)]
             {
                 let store = make_account_store(data_dir, false);
+                let (accts, _) = store.load();
+                if accts.iter().any(|a| a.has_undecryptable_password()) {
+                    print_err(
+                        flags.json,
+                        "检测到有账号密码无法在当前账户解密，已中止安装服务以免写入空密码；请先在界面重新填写密码。",
+                    );
+                    return 1;
+                }
                 let payload = store.export_transfer_payload();
                 match platform::service::install_elevated(exe_path, data_dir, &payload) {
                     Ok(()) => {
