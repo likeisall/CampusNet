@@ -768,13 +768,31 @@ fn decode_maybe_base64_or_plain(s: &str) -> String {
         && t.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
     {
-        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(t) {
-            let decoded = crate::util::decode_utf8_or_gbk(&bytes);
-            if !decoded.trim().is_empty()
-                && !decoded.contains('\u{FFFD}')
-                && decoded.chars().all(|c| !c.is_control())
-            {
-                return decoded.trim().to_string();
+        let looks_encoded = t.contains('=')
+            || t.contains('+')
+            || t.contains('/')
+            || t.len() >= 8
+            || (t.bytes().any(|b| b.is_ascii_uppercase())
+                && t.bytes().any(|b| b.is_ascii_lowercase()));
+        if looks_encoded {
+            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(t) {
+                let decoded = if let Ok(s) = std::str::from_utf8(&bytes) {
+                    s.to_string()
+                } else if t.contains('=') || t.contains('+') || t.contains('/') || t.len() >= 8 {
+                    let (cow, _, had_err) = encoding_rs::GB18030.decode(&bytes);
+                    if had_err {
+                        return t.to_string();
+                    }
+                    cow.into_owned()
+                } else {
+                    return t.to_string();
+                };
+                if !decoded.trim().is_empty()
+                    && !decoded.contains('\u{FFFD}')
+                    && decoded.chars().all(|c| !c.is_control())
+                {
+                    return decoded.trim().to_string();
+                }
             }
         }
     }
