@@ -54,7 +54,12 @@ pub fn migrate_from_dir(
     let stamp = format_local_datetime(now_unix_secs())
         .replace(['-', ':'], "")
         .replace(' ', "_");
-    let bak_dir = to_dir.join(format!("backup-before-migrate-{stamp}"));
+    let mut bak_dir = to_dir.join(format!("backup-before-migrate-{stamp}"));
+    let mut seq = 1u32;
+    while bak_dir.exists() {
+        bak_dir = to_dir.join(format!("backup-before-migrate-{stamp}-{seq}"));
+        seq += 1;
+    }
 
     if dst_cfg.is_file() || dst_acc.is_file() {
         if let Err(e) = fs::create_dir_all(&bak_dir) {
@@ -68,9 +73,13 @@ pub fn migrate_from_dir(
             }
         }
         if dst_acc.is_file() {
-            if let Err(e) = fs::copy(&dst_acc, bak_dir.join("accounts.txt")) {
+            let bak_acc = bak_dir.join("accounts.txt");
+            if let Err(e) = fs::copy(&dst_acc, &bak_acc) {
                 res.error = format!("备份现有 accounts.txt 失败：{e}");
                 return res;
+            }
+            if let Some(cb) = restrict {
+                cb(&bak_acc);
             }
         }
         res.backup_dir = bak_dir.display().to_string();
@@ -92,10 +101,21 @@ pub fn migrate_from_dir(
         }
     }
 
+    let rollback_cfg = |bak_dir: &Path, dst_cfg: &Path, imported: bool| {
+        if imported {
+            let bak_cfg = bak_dir.join("config.json");
+            if bak_cfg.is_file() {
+                let _ = fs::copy(&bak_cfg, dst_cfg);
+            }
+        }
+    };
+
     if src_acc.is_file() {
         match fs::read(&src_acc) {
             Ok(bytes) => {
                 if let Err(e) = atomic_write(&dst_acc, &bytes, restrict) {
+                    rollback_cfg(&bak_dir, &dst_cfg, res.imported_config);
+                    res.imported_config = false;
                     res.error = format!("写入 accounts.txt 失败：{e}");
                     return res;
                 }
@@ -106,6 +126,8 @@ pub fn migrate_from_dir(
                 );
             }
             Err(e) => {
+                rollback_cfg(&bak_dir, &dst_cfg, res.imported_config);
+                res.imported_config = false;
                 res.error = format!("读取旧 accounts.txt 失败：{e}");
                 return res;
             }
