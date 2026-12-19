@@ -780,6 +780,46 @@ fn cmd_presets(rest: &[String], flags: &Flags) -> i32 {
 
 fn cmd_accounts(data_dir: &Path, rest: &[String], flags: &Flags) -> i32 {
     let sub = rest.first().map(|s| s.to_ascii_lowercase()).unwrap_or_else(|| "list".into());
+    if let Some(client) = IpcClient::from_dir(data_dir) {
+        if client.info().mode == "service" {
+            if sub == "list" {
+                match client.get_json("/api/accounts") {
+                    Ok(v) => {
+                        if flags.json {
+                            print_json(&v);
+                        } else {
+                            let arr = v.get("accounts").and_then(|a| a.as_array());
+                            if let Some(list) = arr {
+                                if list.is_empty() {
+                                    println!("暂无账号。");
+                                } else {
+                                    for a in list {
+                                        let idx = a.get("index").and_then(|x| x.as_u64()).unwrap_or(0) + 1;
+                                        let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
+                                        let id = a.get("id").and_then(|x| x.as_str()).unwrap_or("");
+                                        let carrier = a.get("carrier").and_then(|x| x.as_str()).unwrap_or("");
+                                        let pwd_ok = a.get("has_password").and_then(|x| x.as_bool()).unwrap_or(false);
+                                        println!("[{idx}] {name}  {id}  ({carrier})  {}", if pwd_ok { "已保存密码" } else { "未填密码" });
+                                    }
+                                }
+                            }
+                        }
+                        return 0;
+                    }
+                    Err(e) => {
+                        print_err(flags.json, &e);
+                        return 1;
+                    }
+                }
+            } else {
+                print_err(
+                    flags.json,
+                    "当前运行在系统服务模式，请通过图形界面修改账号，避免使用本地旧 accounts.txt 覆盖服务凭据。",
+                );
+                return 4;
+            }
+        }
+    }
     let store = make_account_store(data_dir, false);
     let (cfg, _) = Config::load_read_only(&data_dir.join("config.json"));
     store.set_carriers(cfg.carriers);
