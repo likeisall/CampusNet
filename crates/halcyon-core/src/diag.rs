@@ -70,6 +70,10 @@ pub fn build_bundle(
     for a in accounts {
         if !a.password.is_empty() {
             secrets.push(a.password.clone());
+            let enc: String = url::form_urlencoded::byte_serialize(a.password.as_bytes()).collect();
+            if enc != a.password {
+                secrets.push(enc);
+            }
         }
         if let Some(ref ct) = a.preserved_ciphertext {
             if !ct.is_empty() {
@@ -78,11 +82,19 @@ pub fn build_bundle(
         }
         if a.id.len() >= 4 {
             secrets.push(a.id.clone());
+            let enc: String = url::form_urlencoded::byte_serialize(a.id.as_bytes()).collect();
+            if enc != a.id {
+                secrets.push(enc);
+            }
         }
         if a.full.len() >= 4 {
             secrets.push(a.full.clone());
+            let enc: String = url::form_urlencoded::byte_serialize(a.full.as_bytes()).collect();
+            if enc != a.full {
+                secrets.push(enc);
+            }
         }
-        if a.name.len() >= 2 && a.name != "主账号" && !a.name.starts_with("账号") {
+        if a.name.chars().count() >= 2 && a.name != "主账号" && !a.name.starts_with("账号") {
             secrets.push(a.name.clone());
         }
     }
@@ -98,12 +110,36 @@ pub fn build_bundle(
     if !status.ip.is_empty() {
         secrets.push(status.ip.clone());
     }
+    if let Some(ref d) = discovery {
+        if !d.wlan_ac_ip.is_empty() {
+            secrets.push(d.wlan_ac_ip.clone());
+        }
+        if !d.wlan_ac_name.is_empty() {
+            secrets.push(d.wlan_ac_name.clone());
+        }
+        if !d.wlan_user_ip.is_empty() {
+            secrets.push(d.wlan_user_ip.clone());
+        }
+        if !d.wlan_user_mac.is_empty() {
+            secrets.push(d.wlan_user_mac.clone());
+        }
+    }
     // Longest first so shorter substrings don't break replacement of longer IDs/passwords.
     secrets.sort_by_key(|a| std::cmp::Reverse(a.len()));
     secrets.dedup();
 
+    let redact_query_params = |s: &str| -> String {
+        static PARAM_RE: std::sync::OnceLock<regex_lite::Regex> = std::sync::OnceLock::new();
+        let re = PARAM_RE.get_or_init(|| {
+            regex_lite::Regex::new(
+                r#"(?i)([?&](?:wlan_?user_?ip|wlan_?user_?mac|wlan_?ac_?ip|wlan_?ac_?name|user_?ip|usermac|mac|ip|user_?account|account|uid)=)[^&\s"'<>]*"#,
+            )
+            .unwrap()
+        });
+        re.replace_all(s, "${1}***").into_owned()
+    };
     let redact = |s: &str| -> String {
-        let mut out = sanitize_secrets(s);
+        let mut out = redact_query_params(&sanitize_secrets(s));
         for sec in &secrets {
             if !sec.is_empty() {
                 out = out.replace(sec.as_str(), "***");
@@ -128,6 +164,7 @@ pub fn build_bundle(
     }
 
     for pr in &mut diag.probe_results {
+        pr.url = redact(&pr.url);
         pr.reason = redact(&pr.reason);
         pr.redirect_url = redact(&pr.redirect_url);
     }
@@ -138,6 +175,12 @@ pub fn build_bundle(
     if let Some(ref mut d) = discovery {
         d.portal_host = mask_host(&d.portal_host);
         d.wlan_user_ip = mask_ip(&d.wlan_user_ip);
+        d.wlan_ac_ip = mask_ip(&d.wlan_ac_ip);
+        d.wlan_ac_name = if d.wlan_ac_name.is_empty() {
+            String::new()
+        } else {
+            "***".to_string()
+        };
         d.wlan_user_mac = if d.wlan_user_mac.is_empty() {
             String::new()
         } else {
