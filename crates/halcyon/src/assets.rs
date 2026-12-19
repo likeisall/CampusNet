@@ -52,7 +52,7 @@ pub mod icons {
             }
             let size = u32::from_le_bytes([ico[off + 8], ico[off + 9], ico[off + 10], ico[off + 11]]) as usize;
             let data_off = u32::from_le_bytes([ico[off + 12], ico[off + 13], ico[off + 14], ico[off + 15]]) as usize;
-            if data_off + size > ico.len() || size < 40 {
+            if data_off.checked_add(size).is_none_or(|end| end > ico.len()) || size < 40 {
                 continue;
             }
             let hdr_size = u32::from_le_bytes([ico[data_off], ico[data_off + 1], ico[data_off + 2], ico[data_off + 3]]);
