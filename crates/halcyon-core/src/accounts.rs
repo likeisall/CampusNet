@@ -258,6 +258,12 @@ impl AccountStore {
         let raw = match fs::read(&self.path) {
             Ok(b) => b,
             Err(e) => {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    cache.last_raw = None;
+                    cache.last_ok.clear();
+                    cache.last_warning = None;
+                    return (Vec::new(), Some(e.to_string()));
+                }
                 if !cache.last_ok.is_empty() {
                     return (cache.last_ok.clone(), Some(e.to_string()));
                 }
