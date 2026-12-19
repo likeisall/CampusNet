@@ -537,8 +537,10 @@ fn center_window(window: &Window, hwnd: HWND) {
     unsafe {
         let mon = MonitorFromPoint(POINT { x: cx, y: cy }, MONITOR_DEFAULTTONEAREST);
         if !mon.is_null() && GetMonitorInfoW(mon, &mut mi) != 0 {
-            let x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - pw) / 2;
-            let y = mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top - ph) / 2;
+            let mut x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - pw) / 2;
+            let mut y = mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top - ph) / 2;
+            x = x.clamp(mi.rcWork.left, (mi.rcWork.right - pw).max(mi.rcWork.left));
+            y = y.clamp(mi.rcWork.top, (mi.rcWork.bottom - ph).max(mi.rcWork.top));
             window.set_outer_position(PhysicalPosition::new(x, y));
         }
     }
