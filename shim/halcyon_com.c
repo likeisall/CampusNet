@@ -85,6 +85,12 @@ int wmain(int argc, wchar_t** argv) {
     size_t exe_len = (size_t)lstrlenW(exe);
     size_t rest_len = (size_t)lstrlenW(rest);
     size_t buf_len = exe_len + rest_len + 8;
+    if (buf_len > 32768) {
+        const char* err_utf8 = "Halcyon.com: command line exceeds 32767 characters\r\n";
+        DWORD written = 0;
+        WriteFile(GetStdHandle(STD_ERROR_HANDLE), err_utf8, (DWORD)lstrlenA(err_utf8), &written, NULL);
+        return 127;
+    }
     wchar_t* cmdline = (wchar_t*)HeapAlloc(GetProcessHeap(), 0, buf_len * sizeof(wchar_t));
     if (!cmdline) return 1;
 
@@ -120,8 +126,12 @@ int wmain(int argc, wchar_t** argv) {
     HeapFree(GetProcessHeap(), 0, cmdline);
     if (!ok) {
         const wchar_t* msg = L"Halcyon.com: failed to launch Halcyon.exe\r\n";
+        const char* msg_utf8 = "Halcyon.com: failed to launch Halcyon.exe\r\n";
+        HANDLE h_err = GetStdHandle(STD_ERROR_HANDLE);
         DWORD written = 0;
-        WriteConsoleW(GetStdHandle(STD_ERROR_HANDLE), msg, (DWORD)lstrlenW(msg), &written, NULL);
+        if (!WriteConsoleW(h_err, msg, (DWORD)lstrlenW(msg), &written, NULL)) {
+            WriteFile(h_err, msg_utf8, (DWORD)lstrlenA(msg_utf8), &written, NULL);
+        }
         return 127;
     }
 
