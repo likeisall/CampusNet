@@ -1322,7 +1322,10 @@ pub fn run_daemon(opts: DaemonOptions) -> i32 {
                 }
                 if opts.open_ui_on_start {
                     #[cfg(windows)]
-                    crate::webview::run_window(&opts.data_dir, &info, false, None, "light");
+                    {
+                        let (cfg, _) = Config::load_read_only(&opts.data_dir.join("config.json"));
+                        crate::webview::run_window(&opts.data_dir, &info, false, None, &cfg.ui_theme);
+                    }
                 }
                 return 0;
             }
@@ -1646,6 +1649,7 @@ fn run_service_tray_frontend(opts: DaemonOptions, initial_info: IpcInfo) -> i32 
                 let info = sse_info.lock().unwrap().clone();
                 let addr = format!("127.0.0.1:{}", info.port);
                 if let Ok(mut stream) = TcpStream::connect(&addr) {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(75)));
                     let req = format!(
                         "GET /api/events HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n",
                         info.token
