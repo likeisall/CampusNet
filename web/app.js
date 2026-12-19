@@ -773,7 +773,14 @@
           return;
         }
         state.status.cooldown_sec = Math.max(0, state.status.cooldown_sec - 1);
-        renderAllStatus();
+        const sub = $(IS_PANEL ? 'pStateSub' : 'sStateSub');
+        if (sub && state.status.cooldown_sec > 0) {
+          sub.textContent = IS_PANEL
+            ? sub.textContent.replace(/\d+s 后重试/, `${state.status.cooldown_sec}s 后重试`)
+            : sub.textContent.replace(/\d+ 秒后自动重试/, `${state.status.cooldown_sec} 秒后自动重试`);
+        } else {
+          renderAllStatus();
+        }
       }, 1000);
     } else if (!need && cdTimer) {
       clearInterval(cdTimer);
@@ -1017,6 +1024,8 @@
     syncScaleSeg();
     if (c.preset_id) {
       $('presetCurSub').textContent = `当前预设：${c.preset_id}（可随时搜索切换）`;
+    } else {
+      $('presetCurSub').textContent = '覆盖 33 所 Dr.COM / 华为高校';
     }
     setCfgDirty(false);
   }
@@ -1139,7 +1148,11 @@
     if (applyBtn) {
       applyBtn.addEventListener('click', async () => {
         try {
+          if (r.matched_preset_id) {
+            await api('/api/config', { method: 'POST', body: { apply_preset_id: r.matched_preset_id } });
+          }
           const patch = {
+            preset_id: r.matched_preset_id || undefined,
             portal_scheme: r.portal_scheme,
             portal_host: r.portal_host,
             portal_port: r.portal_port,
