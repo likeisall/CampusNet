@@ -158,7 +158,7 @@ pub fn install_elevated(
 
     let args = format!(
         "service install-worker --data-dir \"{}\" --pipe \"{}\" --nonce \"{}\"",
-        data_dir.display(),
+        quote_arg_inner(&data_dir.to_string_lossy()),
         pipe_short,
         nonce
     );
@@ -245,8 +245,8 @@ fn install_worker_apply(
 
     let bin_path = format!(
         "\"{}\" service run --data-dir \"{}\"",
-        exe_path.display(),
-        data_dir.display()
+        quote_arg_inner(&exe_path.to_string_lossy()),
+        quote_arg_inner(&data_dir.to_string_lossy())
     );
 
     unsafe {
@@ -261,30 +261,43 @@ fn install_worker_apply(
         let mut svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_ALL_ACCESS);
         if !svc.is_null() {
             stop_and_wait(svc);
-            DeleteService(svc);
+            let _ = DeleteService(svc);
             CloseServiceHandle(svc);
             thread::sleep(Duration::from_millis(300));
         }
 
-        svc = CreateServiceW(
-            scm,
-            name_w.as_ptr(),
-            disp_w.as_ptr(),
-            SERVICE_ALL_ACCESS,
-            SERVICE_WIN32_OWN_PROCESS,
-            SERVICE_AUTO_START,
-            SERVICE_ERROR_NORMAL,
-            bin_w.as_ptr(),
-            ptr::null(),
-            ptr::null_mut(),
-            ptr::null(),
-            ptr::null(), // LocalSystem
-            ptr::null(),
-        );
+        // Retry when SCM briefly reports ERROR_SERVICE_MARKED_FOR_DELETE (1072).
+        let mut last_err = 0u32;
+        svc = ptr::null_mut();
+        for attempt in 0..25 {
+            svc = CreateServiceW(
+                scm,
+                name_w.as_ptr(),
+                disp_w.as_ptr(),
+                SERVICE_ALL_ACCESS,
+                SERVICE_WIN32_OWN_PROCESS,
+                SERVICE_AUTO_START,
+                SERVICE_ERROR_NORMAL,
+                bin_w.as_ptr(),
+                ptr::null(),
+                ptr::null_mut(),
+                ptr::null(),
+                ptr::null(), // LocalSystem
+                ptr::null(),
+            );
+            if !svc.is_null() {
+                break;
+            }
+            last_err = GetLastError();
+            if last_err == 1072 && attempt < 24 {
+                thread::sleep(Duration::from_millis(200));
+                continue;
+            }
+            break;
+        }
         if svc.is_null() {
-            let err = GetLastError();
             CloseServiceHandle(scm);
-            return Err(format!("CreateServiceW 失败（错误码 {err}）"));
+            return Err(format!("CreateServiceW 失败（错误码 {last_err}）"));
         }
 
         let mut desc_w = to_wide(SERVICE_DESC);
@@ -308,7 +321,10 @@ pub fn uninstall_elevated(exe_path: &Path, data_dir: &Path) -> Result<(), String
     if is_elevated() {
         return run_uninstall_worker(data_dir);
     }
-    let args = format!("service uninstall-worker --data-dir \"{}\"", data_dir.display());
+    let args = format!(
+        "service uninstall-worker --data-dir \"{}\"",
+        quote_arg_inner(&data_dir.to_string_lossy())
+    );
     run_elevated_and_wait(exe_path, &args)
 }
 
@@ -318,20 +334,45 @@ pub fn run_uninstall_worker(data_dir: &Path) -> Result<(), String> {
     }
     unsafe {
         let scm = OpenSCManagerW(ptr::null(), ptr::null(), SC_MANAGER_ALL_ACCESS);
-        if !scm.is_null() {
-            let name_w = to_wide(SERVICE_NAME);
-            let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_ALL_ACCESS);
-            if !svc.is_null() {
-                stop_and_wait(svc);
-                let _ = DeleteService(svc);
-                CloseServiceHandle(svc);
-            }
+        if scm.is_null() {
+            let err = GetLastError();
+            return Err(format!("无法打开 Windows 服务管理器（错误码 {err}）"));
+        }
+        let name_w = to_wide(SERVICE_NAME);
+        let svc = OpenServiceW(scm, name_w.as_ptr(), SERVICE_ALL_ACCESS);
+        if svc.is_null() {
+            let err = GetLastError();
             CloseServiceHandle(scm);
+            // ERROR_SERVICE_DOES_NOT_EXIST = 1060
+            if err != 1060 {
+                return Err(format!("打开服务失败（错误码 {err}）"));
+            }
+        } else {
+            stop_and_wait(svc);
+            let del_ok = DeleteService(svc);
+            let del_err = GetLastError();
+            CloseServiceHandle(svc);
+            CloseServiceHandle(scm);
+            // ERROR_SERVICE_MARKED_FOR_DELETE = 1072 is effectively deleted once handles close.
+            if del_ok == 0 && del_err != 1072 {
+                return Err(format!("删除服务失败（错误码 {del_err}）"));
+            }
         }
     }
     let _ = fs::remove_file(data_dir.join(SERVICE_ACCOUNTS_FILE));
     let _ = fs::remove_file(data_dir.join(SERVICE_OWNER_SID_FILE));
     Ok(())
+}
+
+/// Escapes trailing backslashes so wrapping a Windows path in `"..."` never escapes the closing quote.
+fn quote_arg_inner(raw: &str) -> String {
+    let trimmed = raw.trim_end_matches(['\r', '\n']);
+    let bs_count = trimmed.bytes().rev().take_while(|&b| b == b'\\').count();
+    if bs_count > 0 {
+        format!("{trimmed}{}", "\\".repeat(bs_count))
+    } else {
+        trimmed.to_string()
+    }
 }
 
 unsafe fn stop_and_wait(svc: SC_HANDLE) {
