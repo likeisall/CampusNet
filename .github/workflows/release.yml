@@ -71,6 +71,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: release-windows
+          if-no-files-found: error
           path: |
             dist/Halcyon-*-win-x64-setup.exe
             dist/Halcyon-*-win-x64-portable.zip
