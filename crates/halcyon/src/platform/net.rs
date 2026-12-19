@@ -32,11 +32,13 @@ fn enumerate_adapters() -> Vec<AdapterRow> {
     let mut out = Vec::new();
     let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
     let mut size = 16 * 1024u32;
-    let mut buf: Vec<u8> = Vec::new();
+    let mut buf: Vec<u64> = Vec::new();
+    let mut ok = false;
 
     unsafe {
         for _ in 0..3 {
-            buf.resize(size as usize, 0);
+            let words = (size as usize).div_ceil(8).max(1);
+            buf.resize(words, 0);
             let rc = GetAdaptersAddresses(
                 AF_INET as u32,
                 flags,
@@ -45,11 +47,15 @@ fn enumerate_adapters() -> Vec<AdapterRow> {
                 &mut size,
             );
             if rc == 0 {
+                ok = true;
                 break;
             }
             if rc != ERROR_BUFFER_OVERFLOW {
                 return out;
             }
+        }
+        if !ok {
+            return out;
         }
         let mut cur = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
         while !cur.is_null() {
@@ -79,7 +85,10 @@ fn enumerate_adapters() -> Vec<AdapterRow> {
                 let mut ips = Vec::new();
                 let mut ua = a.FirstUnicastAddress;
                 while !ua.is_null() {
-                    if let Some(ip) = sockaddr_v4((*ua).Address.lpSockaddr as *const _) {
+                    if let Some(ip) = sockaddr_v4(
+                        (*ua).Address.lpSockaddr as *const _,
+                        (*ua).Address.iSockaddrLength,
+                    ) {
                         ips.push(ip);
                     }
                     ua = (*ua).Next;
@@ -88,7 +97,10 @@ fn enumerate_adapters() -> Vec<AdapterRow> {
                 let mut gateways = Vec::new();
                 let mut gw = a.FirstGatewayAddress;
                 while !gw.is_null() {
-                    if let Some(ip) = sockaddr_v4((*gw).Address.lpSockaddr as *const _) {
+                    if let Some(ip) = sockaddr_v4(
+                        (*gw).Address.lpSockaddr as *const _,
+                        (*gw).Address.iSockaddrLength,
+                    ) {
                         if ip != "0.0.0.0" {
                             gateways.push(ip);
                         }
@@ -114,8 +126,8 @@ fn enumerate_adapters() -> Vec<AdapterRow> {
     out
 }
 
-unsafe fn sockaddr_v4(sa: *const SOCKADDR_IN) -> Option<String> {
-    if sa.is_null() {
+unsafe fn sockaddr_v4(sa: *const SOCKADDR_IN, len: i32) -> Option<String> {
+    if sa.is_null() || len < std::mem::size_of::<SOCKADDR_IN>() as i32 {
         return None;
     }
     if (*sa).sin_family != AF_INET {
