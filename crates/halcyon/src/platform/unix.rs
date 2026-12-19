@@ -10,8 +10,18 @@ pub fn chmod_600(path: &Path) {
 }
 
 pub fn open_url(url: &str) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(halcyon_core::util::starts_with_ascii_ci(trimmed, "http://")
+        || halcyon_core::util::starts_with_ascii_ci(trimmed, "https://"))
+    {
+        return Err("仅允许打开 http:// 或 https:// 链接".to_string());
+    }
     let cmd = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    Command::new(cmd).arg(url).spawn().map_err(|e| e.to_string())?;
+    let mut c = Command::new(cmd);
+    if !cfg!(target_os = "macos") {
+        c.arg("--");
+    }
+    c.arg(trimmed).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 
