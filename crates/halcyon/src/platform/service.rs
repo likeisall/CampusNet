@@ -141,10 +141,22 @@ pub fn install_elevated(
                 return Err("等待提权进程连接命名管道失败".to_string());
             }
             let mut file = fs::File::from_raw_handle(h as _);
-            // Read handshake nonce line from elevated worker.
-            let mut buf = vec![0u8; 128];
-            let n = file.read(&mut buf).map_err(|e| e.to_string())?;
-            let got = std::str::from_utf8(&buf[..n]).unwrap_or("").trim();
+            // Read handshake nonce line from elevated worker (loop handles fragmented pipe reads).
+            let mut buf = Vec::with_capacity(128);
+            let mut byte = [0u8; 1];
+            while buf.len() < 128 {
+                match file.read(&mut byte) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        if byte[0] == b'\n' {
+                            break;
+                        }
+                        buf.push(byte[0]);
+                    }
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+            let got = std::str::from_utf8(&buf).unwrap_or("").trim();
             if !constant_time_eq(got.as_bytes(), nonce_clone.as_bytes()) {
                 DisconnectNamedPipe(h);
                 return Err("命名管道校验口令不匹配，已中止".to_string());
@@ -169,7 +181,10 @@ pub fn install_elevated(
         let _ = server_thread.join();
         return exec_res;
     }
-    let _ = server_thread.join().unwrap_or(Ok(()));
+    match server_thread.join() {
+        Ok(res) => res?,
+        Err(_) => return Err("命名管道校验线程异常终止".to_string()),
+    }
     Ok(())
 }
 
@@ -437,19 +452,29 @@ fn create_secure_pipe(path: &str, sddl: &str) -> Result<HANDLE, String> {
 fn open_pipe_client(path: &str) -> Result<fs::File, String> {
     let w = to_wide(path);
     unsafe {
-        let h = CreateFileW(
-            w.as_ptr(),
-            GENERIC_READ | GENERIC_WRITE,
-            0,
-            ptr::null(),
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            ptr::null_mut(),
-        );
-        if h.is_null() || h == INVALID_HANDLE_VALUE {
-            return Err(format!("连接提权命名管道失败（错误码 {}）", GetLastError()));
+        let mut last_err = 0u32;
+        for attempt in 0..15 {
+            let h = CreateFileW(
+                w.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                0,
+                ptr::null(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                ptr::null_mut(),
+            );
+            if !h.is_null() && h != INVALID_HANDLE_VALUE {
+                return Ok(fs::File::from_raw_handle(h as _));
+            }
+            last_err = GetLastError();
+            // ERROR_PIPE_BUSY = 231
+            if last_err == 231 && attempt < 14 {
+                thread::sleep(Duration::from_millis(200));
+                continue;
+            }
+            break;
         }
-        Ok(fs::File::from_raw_handle(h as _))
+        Err(format!("连接提权命名管道失败（错误码 {last_err}）"))
     }
 }
 
