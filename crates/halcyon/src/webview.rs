@@ -152,7 +152,9 @@ pub fn run_window(
                 let _ = proxy_ipc.send_event(WinCmd::OpenMain);
             } else if let Some(rest) = body.strip_prefix("resize:") {
                 if let Ok(h) = rest.trim().parse::<f64>() {
-                    let _ = proxy_ipc.send_event(WinCmd::ResizePanel(h.clamp(PANEL_MIN_H, PANEL_MAX_H)));
+                    if h.is_finite() {
+                        let _ = proxy_ipc.send_event(WinCmd::ResizePanel(h.clamp(PANEL_MIN_H, PANEL_MAX_H)));
+                    }
                 }
             } else if let Some(rest) = body.strip_prefix("theme:") {
                 let _ = proxy_ipc.send_event(WinCmd::SetTheme(rest.trim().to_string()));
@@ -248,11 +250,9 @@ pub fn run_window(
         .build(&window)
     {
         Ok(wv) => wv,
-        Err(_) => {
-            // Graceful fallback to default browser if WebView2 creation fails.
-            if !is_panel {
-                let _ = security::open_url(&url);
-            }
+        Err(e) => {
+            // Do not leak the IPC bearer token into an external browser URL/history.
+            eprintln!("WebView2 初始化失败：{e}");
             return;
         }
     };
