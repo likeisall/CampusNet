@@ -396,6 +396,9 @@ impl LoginEngine {
                 let cancel = self.new_cycle_token();
                 match cmd {
                     Command::Check { force } => {
+                        if self.shared.lock().unwrap().pending_logout > 0 {
+                            continue;
+                        }
                         {
                             let mut g = self.shared.lock().unwrap();
                             g.pause_requested = false;
@@ -431,7 +434,17 @@ impl LoginEngine {
                 if g.stopped {
                     return;
                 }
-                Duration::from_secs(g.cfg.interval_seconds.clamp(10, 86_400) as u64)
+                let base = Duration::from_secs(g.cfg.interval_seconds.clamp(10, 86_400) as u64);
+                if let Some(cd) = g.cooldown_until {
+                    let now = Instant::now();
+                    if cd > now {
+                        base.min(cd - now)
+                    } else {
+                        base
+                    }
+                } else {
+                    base
+                }
             };
 
             let timed_out = {
