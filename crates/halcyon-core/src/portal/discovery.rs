@@ -218,7 +218,7 @@ pub fn discover_with_agents(
             format!(
                 "{}://{}:{}",
                 opts.existing_portal_scheme,
-                opts.existing_portal_host.trim(),
+                fmt_url_host(opts.existing_portal_host.trim()),
                 if opts.existing_portal_port > 0 { opts.existing_portal_port } else { 801 }
             )
         } else {
@@ -392,9 +392,9 @@ fn probe_host(
 
     let root_url = match hint_port {
         Some(p) if allow_loopback && p != 80 && p != 443 => {
-            format!("{}://{host}:{p}/", hint_scheme.unwrap_or("http"))
+            format!("{}://{}:{p}/", hint_scheme.unwrap_or("http"), fmt_url_host(host))
         }
-        _ => format!("http://{host}/"),
+        _ => format!("http://{}/", fmt_url_host(host)),
     };
     if let Some(root_html) = try_get_text(agent, agent_insecure, &root_url).map(|(t, _)| t) {
         if let Some(v) = detect_unsupported_vendor("", &root_html) {
@@ -615,12 +615,17 @@ fn probe_host(
     }
 
     // 3. Check Srun challenge endpoint directly when host was manually provided.
-    let srun_url = format!("http://{host}/cgi-bin/get_challenge?callback=j&username=test&ip=0.0.0.0");
+    let srun_port = hint_port.filter(|&p| p > 0 && p != 443).unwrap_or(80);
+    let srun_url = if srun_port == 80 {
+        format!("http://{}/cgi-bin/get_challenge?callback=j&username=test&ip=0.0.0.0", fmt_url_host(host))
+    } else {
+        format!("http://{}:{srun_port}/cgi-bin/get_challenge?callback=j&username=test&ip=0.0.0.0", fmt_url_host(host))
+    };
     if let Some((body, _)) = try_get_text(agent, agent_insecure, &srun_url) {
         if body.contains("\"challenge\"") || body.contains("\"srun_ver\"") {
             return Some(HostHit {
                 scheme: "http".into(),
-                port: 80,
+                port: srun_port,
                 insecure_tls: false,
                 protocol: String::new(),
                 http_method: String::new(),
@@ -864,6 +869,15 @@ fn strip_query(s: &str) -> String {
     s.split(['?', '#']).next().unwrap_or(s).to_string()
 }
 
+fn fmt_url_host(host: &str) -> String {
+    let h = host.trim().trim_matches(['[', ']']);
+    if h.contains(':') {
+        format!("[{h}]")
+    } else {
+        h.to_string()
+    }
+}
+
 pub fn is_ignored_host(host: &str, allow_loopback: bool) -> bool {
     let h = host.trim().trim_matches(['[', ']']).trim_end_matches('.');
     if h.is_empty() {
@@ -885,6 +899,13 @@ pub fn is_ignored_host(host: &str, allow_loopback: bool) -> bool {
                 }
             }
             IpAddr::V6(v6) => {
+                if let Some(v4) = v6.to_ipv4_mapped() {
+                    return if allow_loopback && v4.is_loopback() {
+                        false
+                    } else {
+                        v4.is_loopback() || v4.is_unspecified() || v4.is_link_local()
+                    };
+                }
                 if allow_loopback && v6.is_loopback() {
                     false
                 } else {
