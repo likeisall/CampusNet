@@ -95,8 +95,17 @@ impl Logger {
                 let mut bak = path.as_os_str().to_os_string();
                 bak.push(".1");
                 let bak_path = PathBuf::from(bak);
-                let _ = fs::remove_file(&bak_path);
-                let _ = fs::rename(path, &bak_path);
+                let mut tmp_bak = path.as_os_str().to_os_string();
+                tmp_bak.push(".rot.tmp");
+                let tmp_bak_path = PathBuf::from(tmp_bak);
+                // Move current log aside before touching `.1` so a locked rename never drops `.1`.
+                let _ = fs::remove_file(&tmp_bak_path);
+                if fs::rename(path, &tmp_bak_path).is_ok() {
+                    let _ = fs::remove_file(&bak_path);
+                    if fs::rename(&tmp_bak_path, &bak_path).is_err() {
+                        let _ = fs::rename(&tmp_bak_path, path);
+                    }
+                }
             }
         }
         match OpenOptions::new().create(true).append(true).open(path) {
@@ -122,9 +131,10 @@ impl Logger {
         let Some(ref path) = self.path else {
             return Vec::new();
         };
-        let Ok(raw) = fs::read_to_string(path) else {
+        let Ok(bytes) = fs::read(path) else {
             return Vec::new();
         };
+        let raw = crate::util::decode_utf8_or_gbk(&bytes);
         let lines: Vec<String> = raw.lines().map(sanitize_secrets).collect();
         let skip = lines.len().saturating_sub(count);
         lines.into_iter().skip(skip).collect()
