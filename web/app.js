@@ -936,10 +936,12 @@
       } else {
         inputs.push({ name, id, carrier, password, keep_password: false, prev_id: '' });
       }
-      await submitAccounts(inputs);
-      state.editingIdx = -1;
-      state.addingNew = false;
-      $('accNewFold').classList.remove('open');
+      const ok = await submitAccounts(inputs);
+      if (ok) {
+        state.editingIdx = -1;
+        state.addingNew = false;
+        $('accNewFold').classList.remove('open');
+      }
     });
   }
 
@@ -958,7 +960,11 @@
       renderSwitchLists();
       renderAllStatus();
       toast('已保存账号');
-    } catch (e) { toast(e.message); }
+      return true;
+    } catch (e) {
+      toast(e.message);
+      return false;
+    }
   }
 
   function moveAccount(idx, delta) {
