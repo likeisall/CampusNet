@@ -313,7 +313,7 @@ impl DrComAdapter {
             form.push(("ipm", &ipm));
         }
         let body_str = build_query(&form);
-        let referer = format!("http://{}/", self.cfg.formatted_host());
+        let referer = format!("{}://{}/", self.cfg.portal_scheme, self.cfg.formatted_host());
         let (status, location, body) = self.http_post_form(&url, &body_str, Some(&referer))?;
         parse_legacy_response(status, location.as_deref(), &body)
     }
