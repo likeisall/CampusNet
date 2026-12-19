@@ -760,3 +760,68 @@ fn ipc_auth_and_client_roundtrip() {
     assert_eq!(echo["k"], 42);
     srv.stop();
 }
+
+#[test]
+fn audit_regression_fixes() {
+    use halcyon_core::config::sanitize_host;
+    use halcyon_core::portal::discovery::parse_scheme_host_port;
+    use halcyon_core::portal::parse_legacy_response;
+    use halcyon_core::util::{extract_charset, sanitize_secrets, starts_with_ascii_ci, strip_prefix_ascii_ci};
+
+    // UTF-8 prefix helpers must never panic on multi-byte boundaries.
+    assert!(!starts_with_ascii_ci("a密码", "dpapi:"));
+    assert!(!starts_with_ascii_ci("12中文", "dpapi:"));
+    assert_eq!(strip_prefix_ascii_ci("Bearer abc", "bearer "), Some("abc"));
+    assert_eq!(strip_prefix_ascii_ci("密密麻麻", "bearer "), None);
+    assert_eq!(sanitize_host("校园网门户"), "校园网门户");
+    assert_eq!(parse_scheme_host_port("校园网门户").1, "xn--fcsq6xzvep41af8y");
+    assert_eq!(extract_charset(Some("text/html; 字符集=utf-8")), None);
+    assert_eq!(extract_charset(Some("text/html; charset=gbk")), Some("gbk".into()));
+
+    // Pasting http://host:port over an https config must switch scheme to http.
+    let mut cfg = Config {
+        portal_scheme: "https".into(),
+        portal_host: "http://10.0.0.1:801".into(),
+        ..Config::default()
+    };
+    cfg.normalize();
+    assert_eq!(cfg.portal_scheme, "http");
+    assert_eq!(cfg.portal_host, "10.0.0.1");
+
+    // Non-ASCII password must not panic in AccountStore::is_protected.
+    struct DummyProt;
+    impl PasswordProtector for DummyProt {
+        fn protect(&self, p: &str) -> Result<String, String> { Ok(format!("dpapi:{p}")) }
+        fn unprotect(&self, s: &str) -> Option<String> { s.strip_prefix("dpapi:").map(str::to_string) }
+    }
+    let dp = DummyProt;
+    assert!(!dp.is_protected("a密码"));
+    assert!(!dp.is_protected("12中文"));
+    assert!(dp.is_protected("DPAPI:abc"));
+
+    // Secret redaction covers JSON password, old_password/new_password, Bearer, and token.
+    let red = sanitize_secrets(
+        r#"{"password":"s1","old_password":"s2"} token=tok123 new_password=np Authorization: Bearer jwt.abc.def"#,
+    );
+    assert!(!red.contains("s1"));
+    assert!(!red.contains("s2"));
+    assert!(!red.contains("tok123"));
+    assert!(!red.contains("np"));
+    assert!(!red.contains("jwt.abc.def"));
+
+    // Legacy response parser rejects explicit failure redirects and Msg error pages with empty UID=''.
+    let r_redir =
+        parse_legacy_response(302, Some("http://10.0.0.1/3.htm?ErrorMsg=fail&RetCode=1"), "")
+            .unwrap();
+    assert!(!r_redir.ok);
+    assert_eq!(r_redir.msg, "fail");
+
+    let r_html = parse_legacy_response(
+        200,
+        None,
+        "<script>Msg=01;msga='密码错误';</script><title>DrCOM Web Login</title>UID=''",
+    )
+    .unwrap();
+    assert!(!r_html.ok);
+    assert_eq!(r_html.ret_code, "1");
+}
