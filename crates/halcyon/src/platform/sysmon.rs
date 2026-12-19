@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    NotifyUnicastIpAddressChange, MIB_NOTIFICATION_TYPE, MIB_UNICASTIPADDRESS_ROW,
+    MibAddInstance, MibDeleteInstance, NotifyUnicastIpAddressChange, MIB_NOTIFICATION_TYPE,
+    MIB_UNICASTIPADDRESS_ROW,
 };
 use windows_sys::Win32::Networking::WinSock::AF_INET;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -67,11 +68,32 @@ static GLOBAL_DEBOUNCER: OnceLock<Arc<Debouncer>> = OnceLock::new();
 
 unsafe extern "system" fn ip_change_cb(
     _ctx: *const core::ffi::c_void,
-    _row: *const MIB_UNICASTIPADDRESS_ROW,
-    _notif: MIB_NOTIFICATION_TYPE,
+    row: *const MIB_UNICASTIPADDRESS_ROW,
+    notif: MIB_NOTIFICATION_TYPE,
 ) {
+    // Ignore DHCP lease/lifetime/DAD/metric metadata updates and initial notifications.
+    if notif != MibAddInstance && notif != MibDeleteInstance {
+        return;
+    }
+    if !row.is_null() {
+        let r = &*row;
+        if r.SkipAsSource != 0 {
+            return;
+        }
+        if r.Address.si_family == AF_INET {
+            let b = r.Address.Ipv4.sin_addr.S_un.S_un_b;
+            // Ignore unspecified, loopback, APIPA, and Clash/TUN fake-ip (198.18.0.0/15).
+            if b.s_b1 == 0
+                || b.s_b1 == 127
+                || (b.s_b1 == 169 && b.s_b2 == 254)
+                || (b.s_b1 == 198 && (b.s_b2 == 18 || b.s_b2 == 19))
+            {
+                return;
+            }
+        }
+    }
     if let Some(d) = GLOBAL_DEBOUNCER.get() {
-        d.schedule("检测到网卡或 IP 变更", 1800);
+        d.schedule("检测到网卡或 IP 变更", 2000);
     }
 }
 
