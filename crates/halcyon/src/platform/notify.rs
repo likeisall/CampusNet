@@ -153,10 +153,17 @@ fn send_toast51(title: &str, body: &str, icon: Option<&Path>) -> Result<(), Stri
     let t_b64 = b64.encode(title.as_bytes());
     let b_b64 = b64.encode(body.as_bytes());
     let img_xml = match icon.and_then(|p| url::Url::from_file_path(p).ok()) {
-        Some(u) => format!(
-            r#"<image placement="appLogoOverride" hint-crop="circle" src="{}"/>"#,
-            u.as_str()
-        ),
+        Some(u) => {
+            // Escape XML attribute chars first, then PowerShell single-quoted string literal quotes.
+            let xml_src = u
+                .as_str()
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            let ps_src = xml_src.replace('\'', "''");
+            format!(r#"<image placement="appLogoOverride" hint-crop="circle" src="{ps_src}"/>"#)
+        }
         None => String::new(),
     };
     let script = format!(
@@ -180,7 +187,17 @@ try{{[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{
         utf16.extend_from_slice(&u.to_le_bytes());
     }
     let enc = b64.encode(utf16);
-    let out = Command::new("powershell.exe")
+    let ps_exe = std::env::var_os("SystemRoot")
+        .map(|r| {
+            std::path::PathBuf::from(r)
+                .join("System32")
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe")
+        })
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| std::path::PathBuf::from("powershell.exe"));
+    let out = Command::new(ps_exe)
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &enc])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
