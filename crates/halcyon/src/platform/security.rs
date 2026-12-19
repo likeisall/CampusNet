@@ -63,7 +63,7 @@ pub fn init_local_time_offset() {
         let mut diff = to_mins(lt.wHour, lt.wMinute) - to_mins(st.wHour, st.wMinute);
         if diff > 14 * 60 {
             diff -= 24 * 60;
-        } else if diff < -12 * 60 {
+        } else if diff < -10 * 60 {
             diff += 24 * 60;
         }
         // Round to nearest 15 minutes to avoid minute-boundary jitter.
@@ -169,12 +169,32 @@ pub fn get_system_proxy() -> Option<String> {
         Some(s.to_string())
     } else if s.contains('=') {
         // Per-scheme format: `http=127.0.0.1:7890;https=127.0.0.1:7890`
+        let mut http_fallback: Option<String> = None;
         for part in s.split(';') {
-            if let Some(rest) = part.strip_prefix("https=").or_else(|| part.strip_prefix("http=")) {
-                return Some(format!("http://{}", rest.trim()));
+            let p = part.trim();
+            if let Some(rest) = halcyon_core::util::strip_prefix_ascii_ci(p, "https=") {
+                let addr = rest.trim();
+                if !addr.is_empty() {
+                    return Some(if addr.contains("://") {
+                        addr.to_string()
+                    } else {
+                        format!("http://{addr}")
+                    });
+                }
+            } else if http_fallback.is_none() {
+                if let Some(rest) = halcyon_core::util::strip_prefix_ascii_ci(p, "http=") {
+                    let addr = rest.trim();
+                    if !addr.is_empty() {
+                        http_fallback = Some(if addr.contains("://") {
+                            addr.to_string()
+                        } else {
+                            format!("http://{addr}")
+                        });
+                    }
+                }
             }
         }
-        None
+        http_fallback
     } else {
         Some(format!("http://{s}"))
     }
@@ -278,7 +298,7 @@ fn current_user_sid_bytes() -> Option<Vec<u8>> {
             CloseHandle(tok);
             return None;
         }
-        let mut buf = vec![0u8; needed as usize];
+        let mut buf = vec![0u64; needed.div_ceil(8).max(1) as usize];
         let ok = GetTokenInformation(tok, TokenUser, buf.as_mut_ptr() as _, needed, &mut needed);
         CloseHandle(tok);
         if ok == 0 {
@@ -323,8 +343,8 @@ pub fn restrict_file_service_ipc(path: &Path, owner_sid: Option<&str>) -> Result
     let sys = well_known_sid(WinLocalSystemSid).ok_or("创建 SYSTEM SID 失败")?;
     let adm = well_known_sid(WinBuiltinAdministratorsSid).ok_or("创建 Administrators SID 失败")?;
     let mut sids = vec![(sys, false), (adm, false)];
-    if let Some(sid_str) = owner_sid {
-        let wide = to_wide(sid_str);
+    if let Some(sid_str) = owner_sid.filter(|s| !s.trim().is_empty()) {
+        let wide = to_wide(sid_str.trim());
         let mut raw: PSID = ptr::null_mut();
         unsafe {
             if ConvertStringSidToSidW(wide.as_ptr(), &mut raw) != 0 && !raw.is_null() {
@@ -332,6 +352,8 @@ pub fn restrict_file_service_ipc(path: &Path, owner_sid: Option<&str>) -> Result
                 let bytes = std::slice::from_raw_parts(raw as *const u8, len).to_vec();
                 LocalFree(raw as _);
                 sids.push((bytes, true));
+            } else {
+                return Err(format!("无效的所有者 SID：{sid_str}"));
             }
         }
     }
