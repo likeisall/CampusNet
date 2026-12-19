@@ -3,14 +3,18 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
-    KEY_SET_VALUE, REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
 };
 
 use super::security::{read_hkcu_string, to_wide};
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const APPROVED_RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+const APPROVED_FOLDER_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder";
 const VALUE_NAME: &str = "Halcyon";
+const LEGACY_VALUE_NAME: &str = "CampusNet";
+const STARTUP_CMD_NAME: &str = "Halcyon-AutoLogin.cmd";
 
 pub fn is_installed(exe: &Path) -> bool {
     let norm = normalize_path(exe);
@@ -18,10 +22,10 @@ pub fn is_installed(exe: &Path) -> bool {
         return false;
     }
     if startup_cmd_matches(&norm) {
-        return true;
+        return !is_startup_disabled(APPROVED_FOLDER_KEY, STARTUP_CMD_NAME);
     }
     if let Some(cmd) = read_hkcu_string(RUN_KEY, VALUE_NAME) {
-        return matches_command(&cmd, &norm);
+        return matches_command(&cmd, &norm) && !is_startup_disabled(APPROVED_RUN_KEY, VALUE_NAME);
     }
     false
 }
@@ -34,6 +38,9 @@ pub fn enable(exe: &Path) -> Result<(), String> {
     let cmd_value = format!("\"{norm}\" -background");
     match write_run_key(&cmd_value) {
         Ok(()) => {
+            clear_startup_approved(APPROVED_RUN_KEY, VALUE_NAME);
+            clear_startup_approved(APPROVED_FOLDER_KEY, STARTUP_CMD_NAME);
+            let _ = delete_run_value(LEGACY_VALUE_NAME);
             if let Some(cmd_path) = startup_cmd_path() {
                 let _ = fs::remove_file(cmd_path);
             }
@@ -45,13 +52,15 @@ pub fn enable(exe: &Path) -> Result<(), String> {
             })?;
             let escaped = norm.replace('%', "%%");
             let content = format!(
-                "@chcp 65001 >nul\r\n@rem 校园网助手开机自启\r\n@start \"\" \"{escaped}\" -background\r\n"
+                "@chcp 65001 >nul\r\n@rem Halcyon autostart\r\n@start \"\" \"{escaped}\" -background\r\n"
             );
             fs::write(&cmd_path, content.as_bytes()).map_err(|cmd_err| {
                 format!(
                     "写入开机自启失败（注册表：{reg_err}；启动目录：{cmd_err}；请将程序放到非低完整性目录后重试）"
                 )
-            })
+            })?;
+            clear_startup_approved(APPROVED_FOLDER_KEY, STARTUP_CMD_NAME);
+            Ok(())
         }
     }
 }
@@ -65,11 +74,13 @@ pub fn disable() -> Result<(), String> {
             }
         }
     }
-    if let Err(e) = delete_run_key() {
+    if let Err(e) = delete_run_value(VALUE_NAME) {
         if first_err.is_none() {
             first_err = Some(e);
         }
     }
+    clear_startup_approved(APPROVED_RUN_KEY, VALUE_NAME);
+    clear_startup_approved(APPROVED_FOLDER_KEY, STARTUP_CMD_NAME);
     match first_err {
         Some(e) => Err(e),
         None => Ok(()),
@@ -80,9 +91,19 @@ fn write_run_key(value: &str) -> Result<(), String> {
     unsafe {
         let mut hkey: HKEY = ptr::null_mut();
         let sk = to_wide(RUN_KEY);
-        let rc = RegOpenKeyExW(HKEY_CURRENT_USER, sk.as_ptr(), 0, KEY_SET_VALUE, &mut hkey);
+        let rc = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            sk.as_ptr(),
+            0,
+            ptr::null(),
+            0,
+            KEY_SET_VALUE,
+            ptr::null(),
+            &mut hkey,
+            ptr::null_mut(),
+        );
         if rc != 0 {
-            return Err(format!("RegOpenKeyExW={rc}"));
+            return Err(format!("RegCreateKeyExW={rc}"));
         }
         let vn = to_wide(VALUE_NAME);
         let vw = to_wide(value);
@@ -103,7 +124,7 @@ fn write_run_key(value: &str) -> Result<(), String> {
     }
 }
 
-fn delete_run_key() -> Result<(), String> {
+fn delete_run_value(name: &str) -> Result<(), String> {
     unsafe {
         let mut hkey: HKEY = ptr::null_mut();
         let sk = to_wide(RUN_KEY);
@@ -111,7 +132,7 @@ fn delete_run_key() -> Result<(), String> {
         if rc != 0 {
             return Ok(());
         }
-        let vn = to_wide(VALUE_NAME);
+        let vn = to_wide(name);
         let rc2 = RegDeleteValueW(hkey, vn.as_ptr());
         RegCloseKey(hkey);
         // ERROR_FILE_NOT_FOUND = 2
@@ -120,6 +141,44 @@ fn delete_run_key() -> Result<(), String> {
         } else {
             Err(format!("RegDeleteValueW={rc2}"))
         }
+    }
+}
+
+fn is_startup_disabled(subkey: &str, name: &str) -> bool {
+    unsafe {
+        let mut hkey: HKEY = ptr::null_mut();
+        let sk = to_wide(subkey);
+        if RegOpenKeyExW(HKEY_CURRENT_USER, sk.as_ptr(), 0, KEY_QUERY_VALUE, &mut hkey) != 0 {
+            return false;
+        }
+        let vn = to_wide(name);
+        let mut buf = [0u8; 16];
+        let mut len = buf.len() as u32;
+        let mut ty = 0u32;
+        let rc = RegQueryValueExW(
+            hkey,
+            vn.as_ptr(),
+            ptr::null(),
+            &mut ty,
+            buf.as_mut_ptr(),
+            &mut len,
+        );
+        RegCloseKey(hkey);
+        // In Windows StartupApproved blobs, odd first byte (e.g. 0x01, 0x03) means disabled.
+        rc == 0 && len > 0 && (buf[0] & 1) == 1
+    }
+}
+
+fn clear_startup_approved(subkey: &str, name: &str) {
+    unsafe {
+        let mut hkey: HKEY = ptr::null_mut();
+        let sk = to_wide(subkey);
+        if RegOpenKeyExW(HKEY_CURRENT_USER, sk.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) != 0 {
+            return;
+        }
+        let vn = to_wide(name);
+        let _ = RegDeleteValueW(hkey, vn.as_ptr());
+        RegCloseKey(hkey);
     }
 }
 
@@ -132,7 +191,7 @@ fn startup_cmd_path() -> Option<PathBuf> {
             .join("Start Menu")
             .join("Programs")
             .join("Startup")
-            .join("Halcyon-AutoLogin.cmd"),
+            .join(STARTUP_CMD_NAME),
     )
 }
 
