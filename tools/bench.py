@@ -49,6 +49,9 @@ def sample(pid):
         kernel32.CloseHandle(h)
 
 def main():
+    if len(sys.argv) < 3:
+        print("Usage: bench.py <exe> <cwd> [args...]", file=sys.stderr)
+        sys.exit(2)
     exe = sys.argv[1]
     cwd = sys.argv[2]
     args = sys.argv[3:]
