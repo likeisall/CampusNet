@@ -236,12 +236,33 @@ pub fn read_hkcu_string(subkey: &str, name: &str) -> Option<String> {
             RegCloseKey(hkey);
             return None;
         }
-        let mut buf = vec![0u16; (len as usize).div_ceil(2)];
-        let rc2 = RegQueryValueExW(hkey, vn.as_ptr(), ptr::null_mut(), &mut ty, buf.as_mut_ptr() as _, &mut len);
+        let mut buf: Vec<u16> = Vec::new();
+        let mut ok = false;
+        for _ in 0..3 {
+            buf.resize((len as usize).div_ceil(2).max(1), 0);
+            let rc2 = RegQueryValueExW(
+                hkey,
+                vn.as_ptr(),
+                ptr::null_mut(),
+                &mut ty,
+                buf.as_mut_ptr() as _,
+                &mut len,
+            );
+            if rc2 == 0 {
+                ok = true;
+                break;
+            }
+            // ERROR_MORE_DATA = 234
+            if rc2 != 234 {
+                break;
+            }
+        }
         RegCloseKey(hkey);
-        if rc2 != 0 {
+        if !ok {
             return None;
         }
+        let used_u16 = (len as usize) / 2;
+        buf.truncate(used_u16.min(buf.len()));
         while buf.last() == Some(&0) {
             buf.pop();
         }
