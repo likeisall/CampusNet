@@ -870,6 +870,7 @@ impl RequestHandler for ApiHandler {
                 };
                 let _cfg_guard = s.cfg_lock.lock().unwrap();
                 let mut cfg = s.engine.config();
+                let old_carriers = cfg.carriers.clone();
                 if raw_val.get("reset_defaults").and_then(|v| v.as_bool()) == Some(true) {
                     cfg = Config::default();
                 }
@@ -891,23 +892,26 @@ impl RequestHandler for ApiHandler {
                 s.notifier.set_enabled(cfg.notify_enabled);
                 s.self_service.update_base_url(&cfg.self_service_url);
                 s.ui_mgr.set_theme(&cfg.ui_theme);
+                s.store.set_carriers(cfg.carriers.clone());
                 s.engine.reload(cfg.clone());
                 s.bus.publish_json("config", &cfg);
                 let (accounts, warning) = s.store.load_views();
                 let carrier_options = default_carrier_options(&cfg.carriers);
-                s.bus.publish_json(
-                    "accounts",
-                    &json!({
-                        "accounts": accounts,
-                        "warning": warning,
-                        "carrier_options": carrier_options,
-                    }),
-                );
+                if old_carriers != cfg.carriers {
+                    s.bus.publish_json(
+                        "accounts",
+                        &json!({
+                            "accounts": accounts,
+                            "warning": warning,
+                            "carrier_options": carrier_options,
+                        }),
+                    );
+                }
                 HttpResponse::ok_json(&json!({
                     "ok": true,
                     "config": cfg,
                     "accounts": accounts,
-                    "carrier_options": default_carrier_options(&cfg.carriers),
+                    "carrier_options": carrier_options,
                 }))
             }
 
@@ -950,6 +954,7 @@ impl RequestHandler for ApiHandler {
                         s.log.warn(format!("应用探测结果保存失败：{e}"));
                     } else {
                         s.self_service.update_base_url(&next.self_service_url);
+                        s.store.set_carriers(next.carriers.clone());
                         s.engine.reload(next.clone());
                         s.bus.publish_json("config", &next);
                     }
@@ -1138,6 +1143,12 @@ impl RequestHandler for ApiHandler {
             }
 
             ("POST", "/api/service/uninstall") => {
+                if s.mode == "service" {
+                    return HttpResponse::err_json(
+                        400,
+                        "当前运行在系统服务进程内，无法自我卸载；请在命令行执行 Halcyon service uninstall 或关闭服务模式后重试",
+                    );
+                }
                 #[cfg(windows)]
                 {
                     match platform::service::uninstall_elevated(&s.exe_path, &s.data_dir) {
