@@ -401,15 +401,23 @@ impl AccountStore {
                 } else {
                     &id
                 };
-                if let Some(old) = existing.iter().find(|a| {
-                    a.id.eq_ignore_ascii_case(lookup_id)
-                        && (a.carrier.eq_ignore_ascii_case(&carrier)
-                            || existing
-                                .iter()
-                                .filter(|b| b.id.eq_ignore_ascii_case(lookup_id))
-                                .count()
-                                == 1)
-                }) {
+                let matched = existing
+                    .iter()
+                    .find(|a| {
+                        a.id.eq_ignore_ascii_case(lookup_id)
+                            && (a.carrier.eq_ignore_ascii_case(&carrier)
+                                || existing
+                                    .iter()
+                                    .filter(|b| b.id.eq_ignore_ascii_case(lookup_id))
+                                    .count()
+                                    == 1)
+                    })
+                    .or_else(|| {
+                        existing
+                            .get(i)
+                            .filter(|a| a.id.eq_ignore_ascii_case(lookup_id))
+                    });
+                if let Some(old) = matched {
                     if !old.password.is_empty() {
                         password = old.password.clone();
                     } else if let Some(ref ct) = old.preserved_ciphertext {
